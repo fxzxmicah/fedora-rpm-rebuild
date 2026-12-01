@@ -6,6 +6,7 @@ from pathlib import Path
 # Repartition Fedora's file lists without changing their RPM attributes.
 INPUTS = {
     'main': 'main',
+    'tools': 'main',
     'pam': 'main',
     'libs': 'libs',
     'shared': 'shared',
