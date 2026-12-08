@@ -6,6 +6,7 @@ from pathlib import Path
 # Repartition Fedora's file lists without changing their RPM attributes.
 INPUTS = {
     'main': 'main',
+    'tools': 'main',
     'pam': 'main',
     'libs': 'libs',
     'shared': 'shared',
@@ -26,13 +27,14 @@ RULES = [
     ('devel', r'^/usr/share/pkgconfig/(systemd|udev)\.pc$'),
     ('shared', r'^/usr/lib[^/]*/systemd$'),
     ('sysusers', r'/sysusers\.d/README$'),
-    ('udev-kernelless', r'/systemd-pstore\.service\.d(/10-kernelless\.conf)?$'),
+    ('udev-kernelless', r'/(systemd-pstore\.service|sys-kernel-config\.mount|'
+                       r'sys-fs-fuse-connections\.mount)\.d(/10-kernelless\.conf)?$'),
     ('udev', r'/systemd-coredump(-register|d)\.service(\.|$)|/50-coredump\.conf$'),
     ('main', r'coredump|oomctl|systemd-oom|oomd\.conf|org\.freedesktop\.oom1'),
     ('networkd', r'systemd-network-generator'),
     ('boot', r'systemd-bless-boot'),
     ('udev', r'systemd-binfmt|/binfmt\.d(/|\.|$)|/proc-sys-fs-binfmt_misc\.|'
-             r'/dev-hugepages\.mount$|'
+             r'/dev-hugepages\.mount$|/sys-kernel-(debug|tracing)\.mount$|'
              r'systemd-pstore|/pstore\.conf'),
     ('clonesetup', r'systemd-clonesetup|/(clonetab\.|clonesetup\.target)'),
     ('quota', r'systemd-quotacheck|/quotaon(-root|@)\.service'),
@@ -67,7 +69,7 @@ RULES = [
     ('boot', r'systemd-boot-(clear-sysfail|random-seed|update)|^/usr/lib/systemd/boot$'),
     ('capsule', r'/capsule(@|\.slice)'),
     ('credentials', r'credstore|systemd-creds|io\.systemd\.credentials'),
-    ('debug', r'systemd-debug-generator|/breakpoint-|/debug-shell\.service|sys-kernel-(debug|tracing)\.mount'),
+    ('debug', r'systemd-debug-generator|/breakpoint-|/debug-shell\.service'),
     ('udev', r'^/usr/share/factory/etc/vconsole\.conf$'),
     ('main', r'^/usr/share/factory(/|$)'),
     ('factory', r'factory-reset|systemd-tpm2-clear'),
@@ -110,6 +112,7 @@ KERNELLESS = re.compile(
     r'/(getty|serial-getty)@\.service|'
     r'systemd-binfmt|/binfmt\.d(/|\.|$)|/proc-sys-fs-binfmt_misc\.|'
     r'/dev-hugepages\.mount$|'
+    r'/sys-(kernel-(config|debug|tracing)|fs-fuse-connections)\.mount$|'
     r'/kexec\.target$|systemd-kexec|'
     r'systemd-pstore|/pstore\.conf|'
     r'systemd-(fstab-generator|gpt-auto-generator|remount-fs|validatefs|makefs|mkswap|'
