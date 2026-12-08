@@ -2,6 +2,7 @@
 # Bootstrap glibc with repository tools, then build gcc against the new glibc.
 [cycle_heads]
 glibc = ["gcc"]
+dnf5 = ["selinux-policy"]
 
 # Source package names; declared capabilities add build-order constraints.
 # A missing capability requires its producer in the same run. Versions are
