@@ -1,11 +1,15 @@
-From 436e66f537162c422a02c8dafd02ab4ecc12efbb Mon Sep 17 00:00:00 2001
+From 0e1c394936baef7b08e30e604f1c8cafcd0eb581 Mon Sep 17 00:00:00 2001
 From: Fxzx micah <48860358+fxzxmicah@users.noreply.github.com>
 Date: Sun, 8 Nov 2026 16:06:03 +0800
 Subject: [PATCH] Use /etc/dnf/repos.d for system repository configuration
 
-Keep repository configuration under /etc/dnf alongside the main configuration and repository overrides. Update the default search path and Copr destination, and create the directory during installation.
+Keep repository configuration under /etc/dnf alongside the main
+configuration and repository overrides. Update the default search path
+and Copr destination, and create the directory during installation.
 
-Align the documentation and existing test fixtures and expectations with the new layout. Retain the separate distribution and vendor repository directories.
+Align the documentation and existing test fixtures and expectations with
+the new layout. Retain the separate distribution and vendor repository
+directories.
 ---
  dnf5-plugins/copr_plugin/copr_constants.hpp    |  2 +-
  dnf5-plugins/copr_plugin/copr_repo.cpp         |  2 +-
@@ -32,18 +36,18 @@ index 5c27e395..ebbfdbd2 100644
  
  #endif  // DNF5_COMMANDS_COPR_CONSTANTS_HPP
 diff --git a/dnf5-plugins/copr_plugin/copr_repo.cpp b/dnf5-plugins/copr_plugin/copr_repo.cpp
-index a02013b6..5664fc21 100644
+index 148eaf65..e4da1943 100644
 --- a/dnf5-plugins/copr_plugin/copr_repo.cpp
 +++ b/dnf5-plugins/copr_plugin/copr_repo.cpp
-@@ -42,7 +42,7 @@ std::filesystem::path copr_repo_directory(libdnf5::Base * base) {
+@@ -48,7 +48,7 @@ std::filesystem::path copr_repo_directory(libdnf5::Base * base) {
      std::filesystem::path installroot = base->get_config().get_installroot_option().get_value();
      if (char * dir = getenv("TEST_COPR_CONFIG_DIR")) {
          result = installroot.empty() ? dir : installroot / dir;
 -        return result / "yum.repos.d";
 +        return result / "dnf/repos.d";
      }
-     return installroot.empty() ? COPR_REPO_DIRECTORY : installroot / COPR_REPO_DIRECTORY;
- }
+     return installroot.empty() ? COPR_REPO_DIRECTORY
+                                : installroot / std::filesystem::path{COPR_REPO_DIRECTORY}.relative_path();
 diff --git a/doc/dnf5.8.rst b/doc/dnf5.8.rst
 index 0f619295..ccec8b39 100644
 --- a/doc/dnf5.8.rst
@@ -115,13 +119,13 @@ index a649a6e3..f6af2253 100644
      Modifying an existing file can be enabled using the ``--add-or-replace`` option. Modification means
      that the new repository is added to the existing file or a repository with the same ID is replaced in the file.
 diff --git a/doc/dnf5_plugins/copr.8.rst b/doc/dnf5_plugins/copr.8.rst
-index 42e74acc..3612a5b5 100644
+index 61a8bd75..758dc98b 100644
 --- a/doc/dnf5_plugins/copr.8.rst
 +++ b/doc/dnf5_plugins/copr.8.rst
 @@ -43,13 +43,13 @@ Subcommands
      | List Copr repositories.
  
- ``enable <project-spec> [<chroot>]``
+ ``enable <project-spec> [<chroot>] [--vendor-change=auto|to-repo|from-repo|true|false]``
 -    | Download the repository info from a Copr server and install it as a `/etc/yum.repos.d/*.repo` file.
 +    | Download the repository info from a Copr server and install it as a `/etc/dnf/repos.d/*.repo` file.
  
@@ -205,5 +209,5 @@ index abd69c05..ccdc73cc 100644
  
      CPPUNIT_ASSERT(std::filesystem::exists(repodir / "_copr:copr.fedorainfracloud.org:phracek:PyCharm.repo"));
 -- 
-2.54.0
+2.56.0
 

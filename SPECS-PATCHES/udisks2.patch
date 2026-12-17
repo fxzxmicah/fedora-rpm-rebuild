@@ -1,7 +1,7 @@
-diff --git OLD/udisks2.spec NEW/udisks2.spec
-index 0d1136b..785afc9 100644
---- OLD/udisks2.spec
-+++ NEW/udisks2.spec
+diff --git UP/udisks2.spec DO/udisks2.spec
+index d447290..2da04a4 100644
+--- UP/udisks2.spec
++++ DO/udisks2.spec
 @@ -30,7 +30,13 @@ License: GPL-2.0-or-later
  URL:     https://github.com/storaged-project/udisks
  Source0: https://github.com/storaged-project/udisks/releases/download/udisks-%{version}/udisks-%{version}.tar.bz2
@@ -313,5 +313,5 @@ index 0d1136b..785afc9 100644
 +%{_datadir}/zsh/site-functions/*
 +
  %changelog
- * Thu Aug 06 2026 Tomas Bzatek <tbzatek@redhat.com> - 2.11.2-1
- - Version 2.11.2
+ * Thu Dec 10 2026 Vojtech Trefny <vtrefny@redhat.com> - 2.12.0-1
+ - Version 2.12.0

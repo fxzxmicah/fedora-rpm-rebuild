@@ -1,5 +1,5 @@
 diff --git UP/gvfs.spec DO/gvfs.spec
-index 732be03..78c08ad 100644
+index 732be03..e53e22d 100644
 --- UP/gvfs.spec
 +++ DO/gvfs.spec
 @@ -16,7 +16,9 @@
@@ -178,7 +178,7 @@ index 732be03..78c08ad 100644
  %post smb
  killall -USR1 gvfsd >&/dev/null || :
  %ifnarch s390 s390x
-@@ -260,56 +338,30 @@ killall -USR1 gvfsd >&/dev/null || :
+@@ -260,56 +338,31 @@ killall -USR1 gvfsd >&/dev/null || :
  %dir %{_datadir}/gvfs
  %dir %{_datadir}/gvfs/mounts
  %{_datadir}/gvfs/mounts/admin.mount
@@ -206,6 +206,7 @@ index 732be03..78c08ad 100644
 -%{_datadir}/gvfs/remote-volume-monitors/udisks2.monitor
 -%{_datadir}/GConf/gsettings/*.convert
 -%{_datadir}/glib-2.0/schemas/*.xml
++%{_datadir}/glib-2.0/schemas/org.gnome.system.dns_sd.gschema.xml
 +%{_datadir}/glib-2.0/schemas/org.gnome.system.gvfs.enums.xml
  %{_datadir}/polkit-1/actions/org.gtk.vfs.file-operations.policy
  %{_datadir}/polkit-1/rules.d/org.gtk.vfs.file-operations.rules
@@ -236,7 +237,7 @@ index 732be03..78c08ad 100644
  
  %files client -f gvfs.lang
  %license COPYING COPYING.GPL3
-@@ -320,6 +372,42 @@ killall -USR1 gvfsd >&/dev/null || :
+@@ -320,6 +373,42 @@ killall -USR1 gvfsd >&/dev/null || :
  %{_libdir}/gio/modules/libgvfsdbus.so
  %{_mandir}/man7/gvfs.7*
  
@@ -279,7 +280,7 @@ index 732be03..78c08ad 100644
  %files fuse
  %{_libexecdir}/gvfsd-fuse
  %{_mandir}/man1/gvfsd-fuse.1*
-@@ -330,6 +418,7 @@ killall -USR1 gvfsd >&/dev/null || :
+@@ -330,6 +419,7 @@ killall -USR1 gvfsd >&/dev/null || :
  %{_libexecdir}/gvfsd-smb-browse
  %{_datadir}/gvfs/mounts/smb-browse.mount
  %{_datadir}/gvfs/mounts/smb.mount
