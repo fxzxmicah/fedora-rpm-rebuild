@@ -1,0 +1,668 @@
+From f4c678a24a1941c313f164504187ea4f67bed4f6 Mon Sep 17 00:00:00 2001
+From: Fxzx micah <48860358+fxzxmicah@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 01:52:28 +0800
+Subject: [PATCH] pulse-server: Load optional protocol modules dynamically
+
+Build module-zeroconf-publish as a separate shared module so the
+PulseAudio compatibility library no longer links against Avahi. Keep its
+existing protocol name, device discovery and server lifecycle
+integration.
+
+Provide a private versioned host interface and load extensions from the
+pulse subdirectory of the module search path. Include external modules
+in enumeration and metadata lookup, and keep their libraries alive until
+the protocol instance is destroyed.
+---
+ doc/dox/config/pipewire-pulse-modules.7.md    |   2 +-
+ doc/dox/pulse-modules.dox                     |   2 +-
+ doc/dox/pulse-modules.inc                     |  19 +-
+ src/modules/meson.build                       |  14 +-
+ src/modules/module-protocol-pulse/internal.h  |   1 +
+ .../module-protocol-pulse/module-api.h        |  44 +++++
+ src/modules/module-protocol-pulse/module.c    | 163 ++++++++++++++++--
+ src/modules/module-protocol-pulse/module.h    |   4 +
+ .../modules/module-zeroconf-publish.c         |  72 ++++----
+ .../module-protocol-pulse/pulse-server.c      |   2 +
+ 10 files changed, 262 insertions(+), 61 deletions(-)
+ create mode 100644 src/modules/module-protocol-pulse/module-api.h
+
+diff --git a/doc/dox/config/pipewire-pulse-modules.7.md b/doc/dox/config/pipewire-pulse-modules.7.md
+index 21ef3fe..8a969b2 100644
+--- a/doc/dox/config/pipewire-pulse-modules.7.md
++++ b/doc/dox/config/pipewire-pulse-modules.7.md
+@@ -6,7 +6,7 @@ PipeWire Pulseaudio modules
+ 
+ \include{doc} pulse-modules.inc
+ 
+-# BUILT-IN MODULES
++# MODULES
+ 
+ $(PIPEWIRE_PULSE_MODULES)
+ 
+diff --git a/doc/dox/pulse-modules.dox b/doc/dox/pulse-modules.dox
+index ba5ce0a..e788292 100644
+--- a/doc/dox/pulse-modules.dox
++++ b/doc/dox/pulse-modules.dox
+@@ -2,7 +2,7 @@
+ 
+ \include{doc} pulse-modules.inc
+ 
+-# List of built-in modules:
++# List of modules:
+ 
+ - \subpage page_pulse_module_alsa_sink
+ - \subpage page_pulse_module_alsa_source
+diff --git a/doc/dox/pulse-modules.inc b/doc/dox/pulse-modules.inc
+index 7a1c605..788eab4 100644
+--- a/doc/dox/pulse-modules.inc
++++ b/doc/dox/pulse-modules.inc
+@@ -1,10 +1,10 @@
+ PipeWire's Pulseaudio emulation implements several Pulseaudio modules.
+-It only supports its own built-in modules, and cannot load external
+-modules written for Pulseaudio.
++It supports its own built-in and dynamically loaded modules, but cannot
++load modules written for Pulseaudio.
+ 
+ # Loading modules
+ 
+-The built-in modules can be loaded using Pulseaudio client programs,
++Modules can be loaded using Pulseaudio client programs,
+ for example `pactl load-module <module-name> <module-options>`. They
+ can also added to `pipewire-pulse.conf`, typically by a drop-in file
+ in `~/.config/pipewire/pipewire-pulse.conf.d/` containing the module
+@@ -34,6 +34,19 @@ pactl load-module <module-name> <parameters>
+ pactl unload-module <module-name|index#>
+ ```
+ 
++# External modules
++
++`module-zeroconf-publish` is installed as a separate shared library in the
++`pulse` subdirectory of PipeWire's module directory. External modules are
++loaded on demand and must be built for the same PipeWire release as the
++PulseAudio replacement. `PIPEWIRE_MODULE_DIR` also controls their search path.
++
++Available modules and their descriptions can be queried with:
++```
++pactl send-message /core pipewire-pulse:list-modules
++pactl send-message /core pipewire-pulse:describe-module module-zeroconf-publish
++```
++
+ # Common module options
+ 
+ Most modules that create streams/devices support the following properties:
+diff --git a/src/modules/meson.build b/src/modules/meson.build
+index 59f46ae..ea51daf 100644
+--- a/src/modules/meson.build
++++ b/src/modules/meson.build
+@@ -369,12 +369,14 @@ if dbus_dep.found()
+ endif
+ 
+ if avahi_dep.found()
+-  pipewire_module_protocol_pulse_sources += [
+-    'module-protocol-pulse/modules/module-zeroconf-publish.c',
+-    'module-zeroconf-discover/avahi-poll.c',
+-  ]
+-  pipewire_module_protocol_pulse_deps += avahi_dep
+-  cdata.set('HAVE_AVAHI', true)
++  shared_module('pipewire-pulse-module-zeroconf-publish',
++    [ 'module-protocol-pulse/modules/module-zeroconf-publish.c',
++      'module-zeroconf-discover/avahi-poll.c' ],
++    include_directories : [configinc],
++    install : true,
++    install_dir : modules_install_dir / 'pulse',
++    dependencies : [pipewire_dep, avahi_dep],
++  )
+ endif
+ 
+ if gsettings_gio_dep.found()
+diff --git a/src/modules/module-protocol-pulse/internal.h b/src/modules/module-protocol-pulse/internal.h
+index 906ae6e..c66aa05 100644
+--- a/src/modules/module-protocol-pulse/internal.h
++++ b/src/modules/module-protocol-pulse/internal.h
+@@ -65,6 +65,7 @@ struct impl {
+ 
+ 	struct pw_map samples;
+ 	struct pw_map modules;
++	struct spa_list module_libraries;
+ 
+ 	struct spa_list free_messages;
+ 	struct defs defs;
+diff --git a/src/modules/module-protocol-pulse/module-api.h b/src/modules/module-protocol-pulse/module-api.h
+new file mode 100644
+index 0000000..343f779
+--- /dev/null
++++ b/src/modules/module-protocol-pulse/module-api.h
+@@ -0,0 +1,44 @@
++/* PipeWire */
++/* SPDX-License-Identifier: MIT */
++
++#ifndef PIPEWIRE_PULSE_MODULE_API_H
++#define PIPEWIRE_PULSE_MODULE_API_H
++
++#include "collect.h"
++#include "manager.h"
++#include "module.h"
++
++#define VERSION_MODULE_API 0
++#define PULSE_MODULE_PREFIX "libpipewire-pulse-"
++#define PULSE_MODULE_SUFFIX ".so"
++
++/* Private host services for extensions built with the same PipeWire release. */
++struct module_api {
++	void (*module_schedule_unload) (struct module *module);
++	void (*impl_add_listener) (struct impl *impl, struct spa_hook *listener,
++			const struct impl_events *events, void *data);
++	struct pw_manager *(*pw_manager_new) (struct pw_core *core);
++	void (*pw_manager_add_listener) (struct pw_manager *manager, struct spa_hook *listener,
++			const struct pw_manager_events *events, void *data);
++	void (*pw_manager_destroy) (struct pw_manager *manager);
++	void *(*pw_manager_object_add_data) (struct pw_manager_object *object, const char *key, size_t size);
++	void *(*pw_manager_object_get_data) (struct pw_manager_object *object, const char *key);
++	bool (*pw_manager_object_is_sink) (struct pw_manager_object *object);
++	bool (*pw_manager_object_is_source) (struct pw_manager_object *object);
++	bool (*pw_manager_object_is_virtual) (struct pw_manager_object *object);
++	bool (*pw_manager_object_is_network) (struct pw_manager_object *object);
++	void (*update_object_info) (struct pw_manager *manager, struct pw_manager_object *object,
++			struct defs *defs);
++	void (*get_device_info) (struct pw_manager_object *object, struct device_info *info,
++			enum pw_direction direction, bool monitor);
++	bool (*channel_map_valid) (const struct channel_map *map);
++	const char *(*channel_id2paname) (uint32_t id, uint32_t *aux);
++	const char *(*format_id2paname) (uint32_t id);
++};
++
++typedef const struct module_info *(*module_init_func_t) (uint32_t version);
++
++SPA_EXPORT
++const struct module_info *pipewire__pulse_module_init(uint32_t version);
++
++#endif
+diff --git a/src/modules/module-protocol-pulse/module.c b/src/modules/module-protocol-pulse/module.c
+index 35b5c99..e40ce2b 100644
+--- a/src/modules/module-protocol-pulse/module.c
++++ b/src/modules/module-protocol-pulse/module.c
+@@ -6,6 +6,8 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <ctype.h>
++#include <dirent.h>
++#include <dlfcn.h>
+ 
+ #include <spa/utils/cleanup.h>
+ #include <spa/utils/defs.h>
+@@ -23,6 +25,7 @@
+ #include "internal.h"
+ #include "log.h"
+ #include "module.h"
++#include "module-api.h"
+ #include "remap.h"
+ 
+ static void on_module_unload(void *obj, void *data, int res, uint32_t index)
+@@ -40,6 +43,25 @@ void module_schedule_unload(struct module *module)
+ 	module->unloading = true;
+ }
+ 
++static const struct module_api module_api = {
++	.module_schedule_unload = module_schedule_unload,
++	.impl_add_listener = impl_add_listener,
++	.pw_manager_new = pw_manager_new,
++	.pw_manager_add_listener = pw_manager_add_listener,
++	.pw_manager_destroy = pw_manager_destroy,
++	.pw_manager_object_add_data = pw_manager_object_add_data,
++	.pw_manager_object_get_data = pw_manager_object_get_data,
++	.pw_manager_object_is_sink = pw_manager_object_is_sink,
++	.pw_manager_object_is_source = pw_manager_object_is_source,
++	.pw_manager_object_is_virtual = pw_manager_object_is_virtual,
++	.pw_manager_object_is_network = pw_manager_object_is_network,
++	.update_object_info = update_object_info,
++	.get_device_info = get_device_info,
++	.channel_map_valid = channel_map_valid,
++	.channel_id2paname = channel_id2paname,
++	.format_id2paname = format_id2paname,
++};
++
+ static struct module *module_new(struct impl *impl, const struct module_info *info)
+ {
+ 	struct module *module;
+@@ -51,6 +73,7 @@ static struct module *module_new(struct impl *impl, const struct module_info *in
+ 	module->index = SPA_ID_INVALID;
+ 	module->impl = impl;
+ 	module->info = info;
++	module->api = &module_api;
+ 	spa_hook_list_init(&module->listener_list);
+ 	module->user_data = SPA_PTROFF(module, sizeof(*module), void);
+ 	module->loaded = false;
+@@ -298,29 +321,141 @@ void audioinfo_to_properties(struct spa_audio_info_raw *info, struct pw_properti
+ 	}
+ }
+ 
++extern const struct module_info __start_pw_mod_pulse_modules[];
++extern const struct module_info __stop_pw_mod_pulse_modules[];
++
++struct module_library {
++	struct spa_list link;
++	void *handle;
++	const struct module_info *info;
++};
++
++void module_libraries_clear(struct impl *impl)
++{
++	struct module_library *library;
++
++	spa_list_consume(library, &impl->module_libraries, link) {
++		spa_list_remove(&library->link);
++		dlclose(library->handle);
++		free(library);
++	}
++}
++
++static const struct module_info *load_module_info(struct impl *impl, const char *name)
++{
++	struct module_library *library;
++	const char *module_dir, *state = NULL, *path;
++	size_t len;
++
++	spa_list_for_each(library, &impl->module_libraries, link)
++		if (spa_streq(library->info->name, name))
++			return library->info;
++
++	if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL) {
++		errno = EINVAL;
++		return NULL;
++	}
++	module_dir = getenv("PIPEWIRE_MODULE_DIR");
++	if (module_dir == NULL)
++		module_dir = MODULEDIR;
++
++	while ((path = pw_split_walk(module_dir, ":", &len, &state))) {
++		spa_autofree char *filename = NULL;
++		module_init_func_t init;
++		const struct module_info *info;
++		void *handle;
++
++		if (asprintf(&filename, "%.*s/pulse/" PULSE_MODULE_PREFIX "%s" PULSE_MODULE_SUFFIX,
++				(int)len, path, name) < 0)
++			return NULL;
++		handle = dlopen(filename, RTLD_NOW | RTLD_LOCAL);
++		if (handle == NULL) {
++			pw_log_debug("could not load %s: %s", filename, dlerror());
++			continue;
++		}
++		init = (module_init_func_t)dlsym(handle, "pipewire__pulse_module_init");
++		info = init ? init(VERSION_MODULE_API) : NULL;
++		if (info == NULL || !spa_streq(info->name, name)) {
++			pw_log_warn("invalid PulseAudio module: %s", filename);
++			dlclose(handle);
++			continue;
++		}
++		library = calloc(1, sizeof(*library));
++		if (library == NULL) {
++			dlclose(handle);
++			return NULL;
++		}
++		library->handle = handle;
++		library->info = info;
++		spa_list_append(&impl->module_libraries, &library->link);
++		return info;
++	}
++	errno = ENOENT;
++	return NULL;
++}
++
++static void discover_modules(struct impl *impl)
++{
++	const char *module_dir, *state = NULL, *path;
++	size_t len;
++
++	module_dir = getenv("PIPEWIRE_MODULE_DIR");
++	if (module_dir == NULL)
++		module_dir = MODULEDIR;
++
++	while ((path = pw_split_walk(module_dir, ":", &len, &state))) {
++		spa_autofree char *directory = NULL;
++		struct dirent *entry;
++		DIR *dir;
++
++		if (asprintf(&directory, "%.*s/pulse", (int)len, path) < 0)
++			return;
++		if ((dir = opendir(directory)) == NULL)
++			continue;
++		while ((entry = readdir(dir)) != NULL) {
++			spa_autofree char *name = NULL;
++
++			if (!spa_strstartswith(entry->d_name, PULSE_MODULE_PREFIX) ||
++			    !spa_strendswith(entry->d_name, PULSE_MODULE_SUFFIX))
++				continue;
++			name = strndup(entry->d_name + strlen(PULSE_MODULE_PREFIX),
++					strlen(entry->d_name) - strlen(PULSE_MODULE_PREFIX) - strlen(PULSE_MODULE_SUFFIX));
++			if (name != NULL)
++				load_module_info(impl, name);
++		}
++		closedir(dir);
++	}
++}
++
+ const struct module_info *module_info_next(struct impl *impl, const struct module_info *info)
+ {
+-	extern const struct module_info __start_pw_mod_pulse_modules[];
+-	extern const struct module_info __stop_pw_mod_pulse_modules[];
++	const struct module_info *candidate;
++	struct module_library *library;
++	bool found = info == NULL;
+ 
+ 	if (info == NULL)
+-		info = __start_pw_mod_pulse_modules;
+-	else
+-		info++;
+-	if (info == __stop_pw_mod_pulse_modules)
+-		return NULL;
+-	return info;
++		discover_modules(impl);
++	for (candidate = __start_pw_mod_pulse_modules; candidate != __stop_pw_mod_pulse_modules; candidate++) {
++		if (found)
++			return candidate;
++		found = candidate == info;
++	}
++	spa_list_for_each(library, &impl->module_libraries, link) {
++		if (found)
++			return library->info;
++		found = library->info == info;
++	}
++	return NULL;
+ }
+ 
+ const struct module_info *module_info_find(struct impl *impl, const char *name)
+ {
+-	const struct module_info *info = NULL;
++	const struct module_info *info;
+ 
+-	while ((info = module_info_next(impl, info)) != NULL) {
++	for (info = __start_pw_mod_pulse_modules; info != __stop_pw_mod_pulse_modules; info++)
+ 		if (spa_streq(info->name, name))
+ 			return info;
+-	}
+-	return NULL;
++	return load_module_info(impl, name);
+ }
+ 
+ static int find_module_by_name(void *item_data, void *data)
+@@ -337,10 +472,8 @@ struct module *module_create(struct impl *impl, const char *name, const char *ar
+ 	int res;
+ 
+ 	info = module_info_find(impl, name);
+-	if (info == NULL) {
+-		errno = ENOENT;
++	if (info == NULL)
+ 		return NULL;
+-	}
+ 
+ 	if (info->load_once) {
+ 		int exists;
+diff --git a/src/modules/module-protocol-pulse/module.h b/src/modules/module-protocol-pulse/module.h
+index 6bae8d9..d0b6813 100644
+--- a/src/modules/module-protocol-pulse/module.h
++++ b/src/modules/module-protocol-pulse/module.h
+@@ -12,6 +12,7 @@
+ #include "internal.h"
+ 
+ struct module;
++struct module_api;
+ struct pw_properties;
+ struct client;
+ struct message;
+@@ -53,6 +54,7 @@ struct module {
+ 	struct pw_properties *props;
+ 	struct impl *impl;
+ 	const struct module_info *info;
++	const struct module_api *api;
+ 	struct spa_hook_list listener_list;
+ 	void *user_data;
+ 	unsigned int loaded:1;
+@@ -65,6 +67,8 @@ struct module {
+ const struct module_info *module_info_next(struct impl *impl, const struct module_info *info);
+ const struct module_info *module_info_find(struct impl *impl, const char *name);
+ 
++void module_libraries_clear(struct impl *impl);
++
+ struct module *module_create(struct impl *impl, const char *name, const char *args);
+ void module_free(struct module *module);
+ int module_load(struct module *module);
+diff --git a/src/modules/module-protocol-pulse/modules/module-zeroconf-publish.c b/src/modules/module-protocol-pulse/modules/module-zeroconf-publish.c
+index d4425a3..66c8018 100644
+--- a/src/modules/module-protocol-pulse/modules/module-zeroconf-publish.c
++++ b/src/modules/module-protocol-pulse/modules/module-zeroconf-publish.c
+@@ -13,6 +13,7 @@
+ #include "../defs.h"
+ #include "../manager.h"
+ #include "../module.h"
++#include "../module-api.h"
+ #include "../pulse-server.h"
+ #include "../server.h"
+ #include "../../module-zeroconf-discover/avahi-poll.h"
+@@ -108,7 +109,7 @@ static void on_core_error(void *data, uint32_t id, int seq, int res, const char
+ 			id, seq, res, spa_strerror(res), message);
+ 
+ 	if (id == PW_ID_CORE && res == -EPIPE)
+-		module_schedule_unload(module);
++		module->api->module_schedule_unload(module);
+ }
+ 
+ static const struct pw_core_events core_events = {
+@@ -158,7 +159,8 @@ static void unpublish_all_services(struct module_zeroconf_publish_data *d)
+ 		unpublish_service(s);
+ }
+ 
+-static char* channel_map_snprint(char *s, size_t l, const struct channel_map *map)
++static char* channel_map_snprint(char *s, size_t l, const struct channel_map *map,
++				const struct module_api *api)
+ {
+ 	unsigned channel;
+ 	bool first = true;
+@@ -169,7 +171,7 @@ static char* channel_map_snprint(char *s, size_t l, const struct channel_map *ma
+ 	spa_assert(l > 0);
+ 	spa_assert(map);
+ 
+-	if (!channel_map_valid(map)) {
++	if (!api->channel_map_valid(map)) {
+ 		snprintf(s, l, "(invalid)");
+ 		return s;
+ 	}
+@@ -179,7 +181,7 @@ static char* channel_map_snprint(char *s, size_t l, const struct channel_map *ma
+ 	for (channel = 0; channel < map->channels && l > 1; channel++) {
+ 		l -= spa_scnprintf(e, l, "%s%s",
+ 				first ? "" : ",",
+-				channel_id2paname(map->map[channel], &aux));
++				api->channel_id2paname(map->map[channel], &aux));
+ 
+ 		e = strchr(e, 0);
+ 		first = false;
+@@ -191,13 +193,11 @@ static char* channel_map_snprint(char *s, size_t l, const struct channel_map *ma
+ static void fill_service_data(struct module_zeroconf_publish_data *d, struct service *s,
+ 				struct pw_manager_object *o)
+ {
+-	bool is_sink = pw_manager_object_is_sink(o);
+-	bool is_source = pw_manager_object_is_source(o);
++	const struct module_api *api = d->module->api;
++	bool is_sink = api->pw_manager_object_is_sink(o);
++	bool is_source = api->pw_manager_object_is_source(o);
+ 	struct pw_node_info *info = o->info;
+-	const char *name, *desc;
+-	struct pw_manager *manager = d->manager;
+-	struct pw_manager_object *card = NULL;
+-	struct card_info card_info = CARD_INFO_INIT;
++	const char *name;
+ 	struct device_info dev_info;
+ 	uint32_t flags = 0;
+ 
+@@ -205,21 +205,12 @@ static void fill_service_data(struct module_zeroconf_publish_data *d, struct ser
+ 		return;
+ 
+ 	name = spa_dict_lookup(info->props, PW_KEY_NODE_NAME);
+-	if ((desc = spa_dict_lookup(info->props, PW_KEY_NODE_DESCRIPTION)) == NULL)
+-		desc = name ? name : "Unknown";
+ 	if (name == NULL)
+ 		name = "unknown";
+ 
+-	get_device_info(o, &dev_info, is_sink ? PW_DIRECTION_OUTPUT : PW_DIRECTION_INPUT, false);
++	api->get_device_info(o, &dev_info, is_sink ? PW_DIRECTION_OUTPUT : PW_DIRECTION_INPUT, false);
+ 
+-	if (dev_info.card_id != SPA_ID_INVALID) {
+-		struct selector sel = { .id = dev_info.card_id, .type = pw_manager_object_is_card, };
+-		card = select_object(manager, &sel);
+-	}
+-	if (card)
+-		collect_card_info(card, &card_info);
+-
+-	if (!pw_manager_object_is_virtual(o)) {
++	if (!api->pw_manager_object_is_virtual(o)) {
+ 		if (is_sink)
+ 			flags |= SINK_HARDWARE;
+ 		else if (is_source)
+@@ -247,7 +238,7 @@ static struct service *create_service(struct module_zeroconf_publish_data *d, st
+ {
+ 	struct service *s;
+ 
+-	s = pw_manager_object_add_data(o, SERVICE_DATA_ID, sizeof(*s));
++	s = d->module->api->pw_manager_object_add_data(o, SERVICE_DATA_ID, sizeof(*s));
+ 	if (s == NULL)
+ 		return NULL;
+ 
+@@ -363,6 +354,7 @@ static AvahiStringList *get_service_txt(const struct service *s)
+ 		{ PW_KEY_DEVICE_ICON_NAME, "icon-name" },
+ 	};
+ 
++	const struct module_api *api = s->userdata->module->api;
+ 	char cm[PA_CHANNEL_MAP_SNPRINT_MAX];
+ 	AvahiStringList *txt = NULL;
+ 
+@@ -371,8 +363,8 @@ static AvahiStringList *get_service_txt(const struct service *s)
+ 	txt = avahi_string_list_add_pair(txt, "device", s->name);
+ 	txt = avahi_string_list_add_printf(txt, "rate=%u", s->ss.rate);
+ 	txt = avahi_string_list_add_printf(txt, "channels=%u", s->ss.channels);
+-	txt = avahi_string_list_add_pair(txt, "format", format_id2paname(s->ss.format));
+-	txt = avahi_string_list_add_pair(txt, "channel_map", channel_map_snprint(cm, sizeof(cm), &s->cm));
++	txt = avahi_string_list_add_pair(txt, "format", api->format_id2paname(s->ss.format));
++	txt = avahi_string_list_add_pair(txt, "channel_map", channel_map_snprint(cm, sizeof(cm), &s->cm, api));
+ 	txt = avahi_string_list_add_pair(txt, "subtype", subtype_text[s->subtype]);
+ 
+ 	SPA_FOR_EACH_ELEMENT_VAR(mappings, m) {
+@@ -550,7 +542,7 @@ static void client_callback(AvahiClient *c, AvahiClientState state, void *d)
+ 		}
+ 
+ 		if (data->client == NULL)
+-			module_schedule_unload(data->module);
++			data->module->api->module_schedule_unload(data->module);
+ 
+ 		break;
+ 	}
+@@ -564,10 +556,13 @@ static void client_callback(AvahiClient *c, AvahiClientState state, void *d)
+ 
+ static void manager_removed(void *d, struct pw_manager_object *o)
+ {
+-	if (!pw_manager_object_is_sink(o) && !pw_manager_object_is_source(o))
++	struct module_zeroconf_publish_data *data = d;
++	const struct module_api *api = data->module->api;
++
++	if (!api->pw_manager_object_is_sink(o) && !api->pw_manager_object_is_source(o))
+ 		return;
+ 
+-	struct service *s = pw_manager_object_get_data(o, SERVICE_DATA_ID);
++	struct service *s = api->pw_manager_object_get_data(o, SERVICE_DATA_ID);
+ 	if (s == NULL)
+ 		return;
+ 
+@@ -579,19 +574,20 @@ static void manager_added(void *d, struct pw_manager_object *o)
+ 	struct service *s;
+ 	struct pw_node_info *info;
+ 	struct module_zeroconf_publish_data *data = d;
++	const struct module_api *api = data->module->api;
+ 	struct impl *impl = data->module->impl;
+ 
+-	if (!pw_manager_object_is_sink(o) && !pw_manager_object_is_source(o))
++	if (!api->pw_manager_object_is_sink(o) && !api->pw_manager_object_is_source(o))
+ 		return;
+ 
+ 	info = o->info;
+ 	if (info == NULL || info->props == NULL)
+ 		return;
+ 
+-	if (pw_manager_object_is_network(o))
++	if (api->pw_manager_object_is_network(o))
+ 		return;
+ 
+-	update_object_info(data->manager, o, &impl->defs);
++	api->update_object_info(data->manager, o, &impl->defs);
+ 
+ 	s = create_service(data, o);
+ 	if (s == NULL)
+@@ -658,16 +654,16 @@ static int module_zeroconf_publish_load(struct module *module)
+ 		return -errno;
+ 	}
+ 
+-	data->manager = pw_manager_new(data->core);
++	data->manager = module->api->pw_manager_new(data->core);
+ 	if (data->manager == NULL) {
+ 		pw_log_error("failed to create pipewire manager: %m");
+ 		return -errno;
+ 	}
+ 
+-	pw_manager_add_listener(data->manager, &data->manager_listener,
++	module->api->pw_manager_add_listener(data->manager, &data->manager_listener,
+ 			&manager_events, data);
+ 
+-	impl_add_listener(module->impl, &data->impl_listener, &impl_events, data);
++	module->api->impl_add_listener(module->impl, &data->impl_listener, &impl_events, data);
+ 
+ 	return 0;
+ }
+@@ -692,7 +688,7 @@ static int module_zeroconf_publish_unload(struct module *module)
+ 
+ 	if (d->manager != NULL) {
+ 		spa_hook_remove(&d->manager_listener);
+-		pw_manager_destroy(d->manager);
++		module->api->pw_manager_destroy(d->manager);
+ 	}
+ 
+ 	if (d->core != NULL) {
+@@ -721,7 +717,7 @@ static int module_zeroconf_publish_prepare(struct module * const module)
+ 	return 0;
+ }
+ 
+-DEFINE_MODULE_INFO(module_zeroconf_publish) = {
++static const struct module_info module_zeroconf_publish = {
+ 	.name = "module-zeroconf-publish",
+ 	.prepare = module_zeroconf_publish_prepare,
+ 	.load = module_zeroconf_publish_load,
+@@ -729,3 +725,9 @@ DEFINE_MODULE_INFO(module_zeroconf_publish) = {
+ 	.properties = &SPA_DICT_INIT_ARRAY(module_zeroconf_publish_info),
+ 	.data_size = sizeof(struct module_zeroconf_publish_data),
+ };
++
++SPA_EXPORT
++const struct module_info *pipewire__pulse_module_init(uint32_t version)
++{
++	return version == VERSION_MODULE_API ? &module_zeroconf_publish : NULL;
++}
+diff --git a/src/modules/module-protocol-pulse/pulse-server.c b/src/modules/module-protocol-pulse/pulse-server.c
+index 5cd3e85..9f3a1e3 100644
+--- a/src/modules/module-protocol-pulse/pulse-server.c
++++ b/src/modules/module-protocol-pulse/pulse-server.c
+@@ -5485,6 +5485,7 @@ static void impl_clear(struct impl *impl)
+ static void impl_free(struct impl *impl)
+ {
+ 	impl_clear(impl);
++	module_libraries_clear(impl);
+ 	free(impl);
+ }
+ 
+@@ -5605,6 +5606,7 @@ struct pw_protocol_pulse *pw_protocol_pulse_new(struct pw_context *context,
+ 	spa_list_init(&impl->servers);
+ 	pw_map_init(&impl->samples, 16, 16);
+ 	pw_map_init(&impl->modules, 16, 16);
++	spa_list_init(&impl->module_libraries);
+ 	spa_list_init(&impl->cleanup_clients);
+ 	spa_list_init(&impl->free_messages);
+ 
+-- 
+2.56.0
+

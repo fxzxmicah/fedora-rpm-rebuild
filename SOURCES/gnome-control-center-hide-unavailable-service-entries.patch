@@ -1,4 +1,4 @@
-From 65e6935a7059e6e2177666c7ebf032101f5d4c1e Mon Sep 17 00:00:00 2001
+From 86d37fe3feab6ad673d29baaad1de29e09815c6e Mon Sep 17 00:00:00 2001
 From: Fxzx micah <48860358+fxzxmicah@users.noreply.github.com>
 Date: Sat, 19 Sep 2026 20:26:47 +0800
 Subject: [PATCH] panels: Hide entries for unavailable system services
@@ -13,8 +13,8 @@ Probe the CUPS service independently of configured printer destinations. Hide th
  panels/system/cc-system-panel.c              | 11 ++++++
  panels/system/cc-systemd-service.h           | 10 +++++
  panels/system/secure-shell/cc-secure-shell.c | 10 -----
- shell/cc-panel-loader.c                      |  3 +-
- 7 files changed, 66 insertions(+), 12 deletions(-)
+ shell/cc-panel-loader.c                      |  5 ++-
+ 7 files changed, 68 insertions(+), 12 deletions(-)
 
 diff --git a/panels/printers/cc-printers-panel.c b/panels/printers/cc-printers-panel.c
 index d9b6a50..06c3034 100644
@@ -177,26 +177,28 @@ index 92bf86c..eb4a6c8 100644
      AdwSwitchRow *widget;
      GtkWidget *row;
 diff --git a/shell/cc-panel-loader.c b/shell/cc-panel-loader.c
-index d9cabff..1889611 100644
+index 0e1f0e6..fabd358 100644
 --- a/shell/cc-panel-loader.c
 +++ b/shell/cc-panel-loader.c
-@@ -68,6 +68,7 @@ extern GType cc_wwan_panel_get_type (void);
+@@ -70,6 +70,9 @@ extern GType cc_wwan_panel_get_type (void);
  #ifdef BUILD_NETWORK
  extern void cc_wifi_panel_static_init_func (void);
  #endif /* BUILD_NETWORK */
++#ifdef BUILD_PRINTERS
 +extern void cc_printers_panel_static_init_func (void);
++#endif /* BUILD_PRINTERS */
  extern void cc_sharing_panel_static_init_func (void);
  #ifdef BUILD_WACOM
  extern void cc_wacom_panel_static_init_func (void);
-@@ -102,7 +103,7 @@ static CcPanelLoaderVtable default_panels[] = {
-     PANEL_TYPE ("notifications", cc_notifications_panel_get_type, NULL),
+@@ -105,7 +108,7 @@ static CcPanelLoaderVtable default_panels[] = {
      PANEL_TYPE ("online-accounts", cc_online_accounts_panel_get_type, NULL),
      PANEL_TYPE ("power", cc_power_panel_get_type, NULL),
+ #ifdef BUILD_PRINTERS
 -    PANEL_TYPE ("printers", cc_printers_panel_get_type, NULL),
 +    PANEL_TYPE ("printers", cc_printers_panel_get_type, cc_printers_panel_static_init_func),
+ #endif /* BUILD_PRINTERS */
      PANEL_TYPE ("privacy", cc_privacy_panel_get_type, NULL),
      PANEL_TYPE ("search", cc_search_panel_get_type, NULL),
-     PANEL_TYPE ("sharing", cc_sharing_panel_get_type, cc_sharing_panel_static_init_func),
 -- 
-2.54.0
+2.56.0
 

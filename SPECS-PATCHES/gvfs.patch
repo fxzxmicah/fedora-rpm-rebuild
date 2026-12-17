@@ -1,20 +1,19 @@
-diff --git OLD/gvfs.spec NEW/gvfs.spec
-index 732be03..0bbe1be 100644
---- OLD/gvfs.spec
-+++ NEW/gvfs.spec
-@@ -16,7 +16,10 @@
+diff --git UP/gvfs.spec DO/gvfs.spec
+index 732be03..78c08ad 100644
+--- UP/gvfs.spec
++++ DO/gvfs.spec
+@@ -16,7 +16,9 @@
  %global libusb_version 1.0.21
  %global systemd_version 206
  %global talloc_version 1.3.0
 -%global udisks2_version 1.97
 +%global udisks2_version 2.11.2
 +
-+%bcond dnssd 0
 +%bcond bluray 0
  
  Name:    gvfs
  Version: 1.62.0
-@@ -34,26 +37,33 @@ Source0: https://download.gnome.org/sources/%{name}/%{gnome_major_minor_version}
+@@ -34,13 +36,15 @@ Source0: https://download.gnome.org/sources/%{name}/%{gnome_major_minor_version}
  Patch: build-Add-an-option-to-start-an-SSH-agent-before-GVfs.patch
  Patch: sftp-Prefer-SSH_AUTH_SOCK-over-GNOME-Keyring.patch
  
@@ -31,12 +30,7 @@ index 732be03..0bbe1be 100644
  %if ! (0%{?rhel} >= 10)
  BuildRequires: pkgconfig(libcdio_paranoia) >= %{libcdio_paranoia_version}
  %endif
- BuildRequires: pkgconfig(gudev-1.0) >= %{gudev_version}
- BuildRequires: pkgconfig(libsoup-3.0) >= %{libsoup_version}
-+%if %{with dnssd}
- BuildRequires: pkgconfig(avahi-client) >= %{avahi_version}
- BuildRequires: pkgconfig(avahi-glib) >= %{avahi_version}
-+%endif
+@@ -51,9 +55,12 @@ BuildRequires: pkgconfig(avahi-glib) >= %{avahi_version}
  BuildRequires: pkgconfig(libsecret-1)
  BuildRequires: gettext-devel
  BuildRequires: pkgconfig(udisks2) >= %{udisks2_version}
@@ -49,7 +43,7 @@ index 732be03..0bbe1be 100644
  %if ! (0%{?rhel} >= 9)
  BuildRequires: libgcrypt-devel >= %{libgcrypt_version}
  %endif
-@@ -68,8 +78,8 @@ Requires: gcr
+@@ -68,8 +75,8 @@ Requires: gcr
  Requires: glib2%{?_isa} >= %{glib2_version}
  Requires: gsettings-desktop-schemas >= %{gsettings_desktop_schemas_version}
  Requires: polkit
@@ -60,7 +54,7 @@ index 732be03..0bbe1be 100644
  
  Obsoletes: gnome-mount <= 0.8
  Obsoletes: gnome-mount-nautilus-properties <= 0.8
-@@ -85,7 +95,7 @@ Obsoletes: gvfs-mtp < 1.55.1-4
+@@ -85,7 +92,7 @@ Obsoletes: gvfs-mtp < 1.55.1-4
  
  %description
  The gvfs package provides backend implementations for the gio
@@ -69,7 +63,7 @@ index 732be03..0bbe1be 100644
  
  
  %package client
-@@ -97,6 +107,59 @@ The gvfs package provides client modules of backend implementations for the gio
+@@ -97,6 +104,59 @@ The gvfs package provides client modules of backend implementations for the gio
  framework in GLib.
  
  
@@ -129,7 +123,7 @@ index 732be03..0bbe1be 100644
  %package fuse
  Summary: FUSE support for gvfs
  Requires: %{name}%{?_isa} = %{version}-%{release}
-@@ -113,6 +176,7 @@ to access the gvfs filesystems.
+@@ -113,6 +173,7 @@ to access the gvfs filesystems.
  Summary: Windows fileshare support for gvfs
  Requires: %{name}%{?_isa} = %{version}-%{release}
  Requires: %{name}-client%{?_isa} = %{version}-%{release}
@@ -137,7 +131,7 @@ index 732be03..0bbe1be 100644
  BuildRequires: libsmbclient-devel >= %{libsmbclient_version}
  BuildRequires: pkgconfig(talloc) >= %{talloc_version}
  
-@@ -198,7 +262,6 @@ file services.
+@@ -198,7 +259,6 @@ file services.
  %build
  %meson \
         -Dman=true \
@@ -145,15 +139,10 @@ index 732be03..0bbe1be 100644
  %ifarch s390 s390x
         -Dafc=false \
         -Dgphoto2=false \
-@@ -216,6 +279,16 @@ file services.
+@@ -216,6 +276,11 @@ file services.
  %endif
  %if 0%{?rhel} >= 10
         -Dcdda=false \
-+%endif
-+%if %{with dnssd}
-+       -Ddnssd=true \
-+%else
-+       -Ddnssd=false \
 +%endif
 +%if %{with bluray}
 +       -Dbluray=true \
@@ -162,7 +151,7 @@ index 732be03..0bbe1be 100644
  %endif
          %{nil}
  %meson_build
-@@ -223,6 +296,9 @@ file services.
+@@ -223,6 +288,9 @@ file services.
  %install
  %meson_install
  
@@ -172,7 +161,7 @@ index 732be03..0bbe1be 100644
  # trashlib is GPLv3, include the license
  cp -p daemon/trashlib/COPYING COPYING.GPL3
  
-@@ -233,6 +309,16 @@ cp -p daemon/trashlib/COPYING COPYING.GPL3
+@@ -233,6 +301,16 @@ cp -p daemon/trashlib/COPYING COPYING.GPL3
  killall -USR1 gvfsd >&/dev/null || :
  
  # Reload .mount files when single subpackage is installed:
@@ -189,7 +178,7 @@ index 732be03..0bbe1be 100644
  %post smb
  killall -USR1 gvfsd >&/dev/null || :
  %ifnarch s390 s390x
-@@ -260,56 +346,34 @@ killall -USR1 gvfsd >&/dev/null || :
+@@ -260,56 +338,30 @@ killall -USR1 gvfsd >&/dev/null || :
  %dir %{_datadir}/gvfs
  %dir %{_datadir}/gvfs/mounts
  %{_datadir}/gvfs/mounts/admin.mount
@@ -203,9 +192,7 @@ index 732be03..0bbe1be 100644
 -%{_datadir}/gvfs/mounts/dav+sd.mount
 -%{_datadir}/gvfs/mounts/http.mount
 -%{_datadir}/gvfs/mounts/localtest.mount
-+%if %{with dnssd}
  %{_datadir}/gvfs/mounts/dns-sd.mount
-+%endif
  %{_datadir}/gvfs/mounts/network.mount
 -%{_datadir}/gvfs/mounts/ftp.mount
 -%{_datadir}/gvfs/mounts/ftpis.mount
@@ -235,9 +222,7 @@ index 732be03..0bbe1be 100644
 -%{_libexecdir}/gvfsd-dav
 -%{_libexecdir}/gvfsd-http
 -%{_libexecdir}/gvfsd-localtest
-+%if %{with dnssd}
  %{_libexecdir}/gvfsd-dnssd
-+%endif
  %{_libexecdir}/gvfsd-network
  %{_libexecdir}/gvfsd-metadata
 -%{_libexecdir}/gvfs-udisks2-volume-monitor
@@ -251,7 +236,7 @@ index 732be03..0bbe1be 100644
  
  %files client -f gvfs.lang
  %license COPYING COPYING.GPL3
-@@ -320,6 +384,44 @@ killall -USR1 gvfsd >&/dev/null || :
+@@ -320,6 +372,42 @@ killall -USR1 gvfsd >&/dev/null || :
  %{_libdir}/gio/modules/libgvfsdbus.so
  %{_mandir}/man7/gvfs.7*
  
@@ -284,9 +269,7 @@ index 732be03..0bbe1be 100644
 +%files webdav
 +%{_libexecdir}/gvfsd-dav
 +%{_datadir}/gvfs/mounts/dav.mount
-+%if %{with dnssd}
 +%{_datadir}/gvfs/mounts/dav+sd.mount
-+%endif
 +
 +%files wsdd
 +%{_libexecdir}/gvfsd-wsdd
@@ -296,7 +279,7 @@ index 732be03..0bbe1be 100644
  %files fuse
  %{_libexecdir}/gvfsd-fuse
  %{_mandir}/man1/gvfsd-fuse.1*
-@@ -330,6 +432,7 @@ killall -USR1 gvfsd >&/dev/null || :
+@@ -330,6 +418,7 @@ killall -USR1 gvfsd >&/dev/null || :
  %{_libexecdir}/gvfsd-smb-browse
  %{_datadir}/gvfs/mounts/smb-browse.mount
  %{_datadir}/gvfs/mounts/smb.mount

@@ -1,18 +1,40 @@
-diff --git OLD/gtk4.spec NEW/gtk4.spec
-index 6112640..aec6253 100644
---- OLD/gtk4.spec
-+++ NEW/gtk4.spec
-@@ -73,6 +73,9 @@ License:        LGPL-2.0-or-later AND LGPL-2.1-or-later AND Apache-2.0 AND CC0-1
+diff --git UP/gtk4.spec DO/gtk4.spec
+index 6112640..6baae80 100644
+--- UP/gtk4.spec
++++ DO/gtk4.spec
+@@ -1,3 +1,5 @@
++%global with_cups 0
++
+ %if 0%{?fedora}
+ %global with_broadway 1
+ %endif
+@@ -73,7 +75,12 @@ License:        LGPL-2.0-or-later AND LGPL-2.1-or-later AND Apache-2.0 AND CC0-1
  URL:            https://www.gtk.org
  Source0:        https://download.gnome.org/sources/gtk/%{gnome_major_minor_version}/gtk-%{version}.tar.xz
  
 +# Filter unavailable text encodings
 +Patch:          gtk4-filter-unavailable-encodings.patch
 +
++%if 0%{?with_cups}
  BuildRequires:  cups-devel
++%endif
  BuildRequires:  desktop-file-utils
  BuildRequires:  docbook-style-xsl
-@@ -94,7 +97,7 @@ BuildRequires:  pkgconfig(gdk-pixbuf-2.0) >= %{gdk_pixbuf_version}
+ BuildRequires:  gcc
+@@ -83,10 +90,11 @@ BuildRequires:  gi-docgen
+ BuildRequires:  glslc
+ BuildRequires:  meson
+ BuildRequires:  python3-gobject
+-BuildRequires:  pkgconfig(avahi-gobject)
+ BuildRequires:  pkgconfig(cairo) >= %{cairo_version}
+ BuildRequires:  pkgconfig(cairo-gobject) >= %{cairo_version}
++%if 0%{?with_cups}
+ BuildRequires:  pkgconfig(colord)
++%endif
+ BuildRequires:  pkgconfig(egl)
+ BuildRequires:  pkgconfig(epoxy)
+ BuildRequires:  pkgconfig(libdrm)
+@@ -94,7 +102,7 @@ BuildRequires:  pkgconfig(gdk-pixbuf-2.0) >= %{gdk_pixbuf_version}
  BuildRequires:  pkgconfig(glib-2.0) >= %{glib2_version}
  BuildRequires:  pkgconfig(gobject-introspection-1.0)
  BuildRequires:  pkgconfig(graphene-gobject-1.0)
@@ -21,7 +43,7 @@ index 6112640..aec6253 100644
  BuildRequires:  pkgconfig(harfbuzz) >= %{harfbuzz_version}
  BuildRequires:  pkgconfig(json-glib-1.0)
  BuildRequires:  pkgconfig(libjpeg)
-@@ -135,7 +138,6 @@ Requires: cairo-gobject%{?_isa} >= %{cairo_version}
+@@ -135,7 +143,6 @@ Requires: cairo-gobject%{?_isa} >= %{cairo_version}
  Requires: glib2%{?_isa} >= %{glib2_version}
  Requires: harfbuzz%{?_isa} >= %{harfbuzz_version}
  Requires: libepoxy%{?_isa} >= %{epoxy_version}
@@ -29,3 +51,17 @@ index 6112640..aec6253 100644
  Requires: libwayland-client%{?_isa} >= %{wayland_version}
  Requires: libwayland-cursor%{?_isa} >= %{wayland_version}
  Requires: pango%{?_isa} >= %{pango_version}
+@@ -190,7 +197,13 @@ export CFLAGS='-std=c11 -fno-strict-aliasing -DG_DISABLE_CAST_CHECKS -DG_DISABLE
+ %endif
+         -Dsysprof=enabled \
+         -Dtracker=enabled \
++%if 0%{?with_cups}
++        -Dprint-cups=enabled \
+         -Dcolord=enabled \
++%else
++        -Dprint-cups=disabled \
++        -Dcolord=disabled \
++%endif
+         -Ddocumentation=true \
+         -Dman-pages=true \
+         -Dbuild-testsuite=false \

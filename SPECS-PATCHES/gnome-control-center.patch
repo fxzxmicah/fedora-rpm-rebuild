@@ -1,8 +1,8 @@
 diff --git UP/gnome-control-center.spec DO/gnome-control-center.spec
-index d87aa37..a2c37c7 100644
+index d87aa37..c347b5d 100644
 --- UP/gnome-control-center.spec
 +++ DO/gnome-control-center.spec
-@@ -11,8 +11,12 @@
+@@ -11,8 +11,14 @@
  %global libadwaita_version 1.8~alpha
  %global nm_version 1.52.0
  
@@ -10,6 +10,8 @@ index d87aa37..a2c37c7 100644
 -%bcond malcontent %[!0%{?rhel}]
 +# Disable malcontent for all builds
 +%bcond malcontent 0
++# Disable CUPS for all builds
++%bcond cups 0
 +# Disable samba for all builds
 +%bcond samba 0
 +# Disable libwacom for all builds
@@ -17,28 +19,38 @@ index d87aa37..a2c37c7 100644
  
  Name:           gnome-control-center
  Version:        51.1
-@@ -23,6 +27,10 @@ License:        GPL-2.0-or-later AND CC0-1.0
+@@ -23,6 +29,10 @@ License:        GPL-2.0-or-later AND CC0-1.0
  URL:            https://gitlab.gnome.org/GNOME/gnome-control-center/
  Source0:        https://download.gnome.org/sources/%{name}/%{gnome_major_version}/%{name}-%{gnome_tarball_version}.tar.xz
  
 +# Optional features and service visibility
-+Patch0:         gnome-control-center-make-libwacom-samba-optional.patch
++Patch0:         gnome-control-center-make-libwacom-samba-cups-optional.patch
 +Patch1:         gnome-control-center-hide-unavailable-service-entries.patch
 +
  %gnome_check_version
  
  BuildRequires:  blueprint-compiler >= %{blueprint_compiler_version}
-@@ -63,7 +71,9 @@ BuildRequires:  pkgconfig(malcontent-0)
+@@ -34,7 +44,9 @@ BuildRequires:  meson
+ BuildRequires:  pkgconfig(accountsservice)
+ BuildRequires:  pkgconfig(colord)
+ BuildRequires:  pkgconfig(colord-gtk4)
++%if %{with cups}
+ BuildRequires:  pkgconfig(cups)
++%endif
+ BuildRequires:  pkgconfig(gcr-4) >= %{gcr_version}
+ BuildRequires:  pkgconfig(gdk-pixbuf-2.0)
+ BuildRequires:  pkgconfig(gdk-wayland-3.0)
+@@ -63,7 +75,9 @@ BuildRequires:  pkgconfig(malcontent-0)
  BuildRequires:  pkgconfig(mm-glib)
  BuildRequires:  pkgconfig(polkit-gobject-1)
  BuildRequires:  pkgconfig(pwquality)
-+%if %{with samba}
++%if %{with cups} && %{with samba}
  BuildRequires:  pkgconfig(smbclient)
 +%endif
  BuildRequires:  pkgconfig(tecla)
  BuildRequires:  pkgconfig(udisks2)
  BuildRequires:  pkgconfig(upower-glib) >= %{upower_version}
-@@ -71,8 +81,10 @@ BuildRequires:  pkgconfig(x11)
+@@ -71,8 +85,10 @@ BuildRequires:  pkgconfig(x11)
  BuildRequires:  pkgconfig(xi)
  %ifnarch s390 s390x
  BuildRequires:  pkgconfig(gnome-bluetooth-3.0) >= %{gnome_bluetooth_version}
@@ -49,7 +61,18 @@ index d87aa37..a2c37c7 100644
  
  # Versioned library deps
  Requires: libadwaita%{?_isa} >= %{libadwaita_version}
-@@ -120,10 +132,8 @@ Requires: /usr/bin/tecla
+@@ -95,8 +111,10 @@ Requires: alsa-lib
+ Recommends: bolt
+ # For the color panel
+ Requires: colord
++%if %{with cups}
+ # For the printers panel
+ Requires: cups-pk-helper
++%endif
+ Requires: dbus
+ # For the user languages
+ Requires: iso-codes
+@@ -120,10 +138,8 @@ Requires: /usr/bin/tecla
  %if 0%{?fedora} >= 35 || 0%{?rhel} >= 9
  # For the power panel
  Recommends: ppd-service
@@ -61,7 +84,7 @@ index d87aa37..a2c37c7 100644
  %endif
  %endif
  
-@@ -153,6 +163,13 @@ for applications. This package contains directories where applications
+@@ -153,6 +169,13 @@ for applications. This package contains directories where applications
  can install configuration files that are picked up by the control-center
  utilities.
  
@@ -75,12 +98,17 @@ index d87aa37..a2c37c7 100644
  %prep
  %autosetup -p1 -n %{name}-%{gnome_tarball_version}
  
-@@ -172,6 +189,16 @@ utilities.
+@@ -172,6 +195,21 @@ utilities.
    -Dmalcontent=true \
  %else
    -Dmalcontent=false \
 +%endif
-+%if %{with samba}
++%if %{with cups}
++  -Dcups=true \
++%else
++  -Dcups=false \
++%endif
++%if %{with cups} && %{with samba}
 +  -Dsamba=enabled \
 +%else
 +  -Dsamba=disabled \
@@ -92,7 +120,7 @@ index d87aa37..a2c37c7 100644
  %endif
    %{nil}
  %meson_build
-@@ -198,7 +225,6 @@ rm -rf $RPM_BUILD_ROOT%{_datadir}/gnome/cursor-fonts
+@@ -198,7 +236,6 @@ rm -rf $RPM_BUILD_ROOT%{_datadir}/gnome/cursor-fonts
  %{_datadir}/dbus-1/services/org.gnome.Settings.service
  %{_datadir}/dbus-1/services/org.gnome.Settings.GlobalShortcutsProvider.service
  %{_datadir}/dbus-1/interfaces/org.gnome.GlobalShortcutsRebind.xml
@@ -100,7 +128,7 @@ index d87aa37..a2c37c7 100644
  %{_datadir}/glib-2.0/schemas/org.gnome.Settings.gschema.xml
  %{_datadir}/gnome-control-center/keybindings/*.xml
  %{_datadir}/gnome-control-center/pixmaps
-@@ -208,7 +234,6 @@ rm -rf $RPM_BUILD_ROOT%{_datadir}/gnome/cursor-fonts
+@@ -208,7 +245,6 @@ rm -rf $RPM_BUILD_ROOT%{_datadir}/gnome/cursor-fonts
  %{_mandir}/man1/gnome-control-center.1*
  %{_metainfodir}/org.gnome.Settings.metainfo.xml
  %{_datadir}/pixmaps/faces
@@ -108,7 +136,7 @@ index d87aa37..a2c37c7 100644
  %{_datadir}/polkit-1/actions/org.gnome.controlcenter.*.policy
  %{_datadir}/polkit-1/rules.d/gnome-control-center.rules
  %{_datadir}/sounds/gnome/default/*/*.ogg
-@@ -221,5 +246,9 @@ rm -rf $RPM_BUILD_ROOT%{_datadir}/gnome/cursor-fonts
+@@ -221,5 +257,9 @@ rm -rf $RPM_BUILD_ROOT%{_datadir}/gnome/cursor-fonts
  %dir %{_datadir}/gnome-control-center/keybindings
  %dir %{_datadir}/gnome/wm-properties
  

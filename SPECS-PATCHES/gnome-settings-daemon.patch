@@ -1,8 +1,42 @@
-diff --git OLD/gnome-settings-daemon.spec NEW/gnome-settings-daemon.spec
-index fca32d5..d30280f 100644
---- OLD/gnome-settings-daemon.spec
-+++ NEW/gnome-settings-daemon.spec
-@@ -109,6 +109,9 @@ for the default behavior of Workstation in the Server with GUI product.
+diff --git UP/gnome-settings-daemon.spec DO/gnome-settings-daemon.spec
+index fca32d5..53582f2 100644
+--- UP/gnome-settings-daemon.spec
++++ DO/gnome-settings-daemon.spec
+@@ -7,7 +7,9 @@
+ %global geoclue_version 2.3.1
+ %global xfixes_version 6.0
+ 
+-%global systemd_units org.gnome.SettingsDaemon.A11ySettings.service org.gnome.SettingsDaemon.Color.service org.gnome.SettingsDaemon.Datetime.service org.gnome.SettingsDaemon.Housekeeping.service org.gnome.SettingsDaemon.Keyboard.service org.gnome.SettingsDaemon.MediaKeys.service org.gnome.SettingsDaemon.Power.service org.gnome.SettingsDaemon.PrintNotifications.service org.gnome.SettingsDaemon.Rfkill.service org.gnome.SettingsDaemon.ScreensaverProxy.service org.gnome.SettingsDaemon.Sharing.service org.gnome.SettingsDaemon.Smartcard.service org.gnome.SettingsDaemon.Sound.service org.gnome.SettingsDaemon.UsbProtection.service org.gnome.SettingsDaemon.Wwan.service org.gnome.SettingsDaemon.XSettings.service
++%bcond cups 0
++
++%global systemd_units org.gnome.SettingsDaemon.A11ySettings.service org.gnome.SettingsDaemon.Color.service org.gnome.SettingsDaemon.Datetime.service org.gnome.SettingsDaemon.Housekeeping.service org.gnome.SettingsDaemon.Keyboard.service org.gnome.SettingsDaemon.MediaKeys.service org.gnome.SettingsDaemon.Power.service %{?with_cups:org.gnome.SettingsDaemon.PrintNotifications.service} org.gnome.SettingsDaemon.Rfkill.service org.gnome.SettingsDaemon.ScreensaverProxy.service org.gnome.SettingsDaemon.Sharing.service org.gnome.SettingsDaemon.Smartcard.service org.gnome.SettingsDaemon.Sound.service org.gnome.SettingsDaemon.UsbProtection.service org.gnome.SettingsDaemon.Wwan.service org.gnome.SettingsDaemon.XSettings.service
+ 
+ Name:           gnome-settings-daemon
+ Version:        51.1
+@@ -33,7 +35,9 @@ BuildRequires:  perl-interpreter
+ BuildRequires:  systemd-rpm-macros
+ BuildRequires:  pkgconfig(alsa)
+ BuildRequires:  pkgconfig(colord) >= %{colord_version}
++%if %{with cups}
+ BuildRequires:  pkgconfig(cups)
++%endif
+ BuildRequires:  pkgconfig(fontconfig)
+ BuildRequires:  pkgconfig(gck-2)
+ BuildRequires:  pkgconfig(gcr-4)
+@@ -103,12 +107,21 @@ for the default behavior of Workstation in the Server with GUI product.
+ %autosetup -p1 -n %{name}-%{gnome_tarball_version}
+ 
+ %build
+-%meson
++%meson \
++%if %{with cups}
++  -Dcups=true \
++%else
++  -Dcups=false \
++%endif
++  %{nil}
+ %meson_build
+ 
  %install
  %meson_install
  
@@ -12,7 +46,18 @@ index fca32d5..d30280f 100644
  %if 0%{?rhel}
  cp %{SOURCE1} %{SOURCE100} $RPM_BUILD_ROOT%{_datadir}/glib-2.0/schemas
  %endif
-@@ -184,7 +187,6 @@ cp %{SOURCE1} %{SOURCE100} $RPM_BUILD_ROOT%{_datadir}/glib-2.0/schemas
+@@ -143,8 +156,10 @@ cp %{SOURCE1} %{SOURCE100} $RPM_BUILD_ROOT%{_datadir}/glib-2.0/schemas
+ %{_libexecdir}/gsd-power
+ %{_datadir}/glib-2.0/schemas/org.gnome.settings-daemon.plugins.power.gschema.xml
+ 
++%if %{with cups}
+ %{_libexecdir}/gsd-print-notifications
+ %{_libexecdir}/gsd-printer
++%endif
+ 
+ %{_libexecdir}/gsd-rfkill
+ 
+@@ -184,7 +199,6 @@ cp %{SOURCE1} %{SOURCE100} $RPM_BUILD_ROOT%{_datadir}/glib-2.0/schemas
  %{_userunitdir}/*.target
  %{_udevrulesdir}/61-gnome-settings-daemon-rfkill.rules
  %{_datadir}/gnome-settings-daemon/

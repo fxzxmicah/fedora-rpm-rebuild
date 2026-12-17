@@ -1,26 +1,20 @@
-diff --git OLD/pipewire.spec NEW/pipewire.spec
-index a5103e9..5dcbda8 100644
---- OLD/pipewire.spec
-+++ NEW/pipewire.spec
-@@ -24,6 +24,7 @@
- # Build conditions for various features
- %bcond_without alsa
- %bcond_without vulkan
-+%bcond_with dnssd
- 
- # Features disabled for RHEL 8
- %if 0%{?rhel} && 0%{?rhel} < 9
-@@ -89,6 +90,9 @@ Source1:        pipewire.sysusers
+diff --git UP/pipewire.spec DO/pipewire.spec
+index a5103e9..09880a8 100644
+--- UP/pipewire.spec
++++ DO/pipewire.spec
+@@ -89,6 +89,11 @@ Source1:        pipewire.sysusers
  
  ## fedora patches
  
 +# Preserve jack detection and keep internal routes selectable
 +Patch0:         pipewire-preserve-jack-detection-and-internal-fallbacks.patch
++# Load optional PulseAudio protocol modules independently
++Patch1:         pipewire-load-pulse-modules-dynamically.patch
 +
  BuildRequires:  gettext
  BuildRequires:  meson >= 0.59.0
  BuildRequires:  gcc
-@@ -110,6 +114,7 @@ BuildRequires:  pkgconfig(ldacBT-abr)
+@@ -110,6 +115,7 @@ BuildRequires:  pkgconfig(ldacBT-abr)
  %endif
  BuildRequires:  pkgconfig(fdk-aac)
  BuildRequires:  pkgconfig(bluez)
@@ -28,17 +22,24 @@ index a5103e9..5dcbda8 100644
  BuildRequires:  systemd
  BuildRequires:  systemd-devel
  BuildRequires:  alsa-lib-devel
-@@ -122,7 +127,9 @@ BuildRequires:  liblc3-devel
- BuildRequires:  libsndfile-devel
- BuildRequires:  ncurses-devel
- BuildRequires:  pulseaudio-libs-devel
-+%if %{with dnssd}
- BuildRequires:  avahi-devel
-+%endif
- %if (0%{?fedora} && 0%{?fedora} < 44) || (0%{?rhel} && 0%{?rhel} < 11)
- BuildRequires:  pkgconfig(webrtc-audio-processing-1)
- %else
-@@ -447,14 +454,6 @@ Requires:       %{name}-libs%{?_isa} = %{version}-%{release}
+@@ -377,6 +383,16 @@ Requires:       %{name}-libs%{?_isa} = %{version}-%{release}
+ This package contains the FFADO support for PipeWire.
+ %endif
+ 
++%package module-network
++Summary:        PipeWire media server network audio support
++License:        MIT
++Requires:       %{name}%{?_isa} = %{version}-%{release}
++Requires:       avahi
++
++%description module-network
++This package provides network audio streaming and discovery, including RAOP,
++RTP, NetJACK, VBAN and Snapcast. RAOP discovery is enabled by default.
++
+ %if %{with roc}
+ %package module-roc
+ Summary:        PipeWire media server ROC support
+@@ -447,15 +463,6 @@ Requires:       %{name}-libs%{?_isa} = %{version}-%{release}
  %description config-upmix
  This package contains the configuration files to support upmixing.
  
@@ -50,10 +51,11 @@ index a5103e9..5dcbda8 100644
 -
 -%description config-raop
 -This package contains the configuration file to enable the RAOP module.
- 
+-
  %prep
  %autosetup -p1 %{?snapdate:-n %{name}-%{gitcommit}}
-@@ -474,12 +473,18 @@ cp %{SOURCE1} subprojects/packagefiles/
+ 
+@@ -474,6 +481,7 @@ cp %{SOURCE1} subprojects/packagefiles/
      -D volume=disabled -D bluez5-codec-aptx=disabled 		  		\
      -D bluez5-codec-lc3plus=disabled -D bluez5-codec-lc3=enabled		\
      -D bluez5-codec-ldac-dec=disabled 						\
@@ -61,39 +63,25 @@ index a5103e9..5dcbda8 100644
  %ifarch s390x
      -D bluez5-codec-ldac=disabled						\
  %endif
-     -D session-managers=[] 							\
-     -D rtprio-server=60 -D rtprio-client=55 -D rlimits-rtprio=70		\
-     -D snap=disabled								\
-+%if %{with dnssd}
-+    -D avahi=enabled								\
-+%else
-+    -D avahi=disabled              \
-+%endif
-     %{!?with_jack:-D pipewire-jack=disabled} 					\
-     %{!?with_jackserver_plugin:-D jack=disabled} 				\
-     %{!?with_libcamera_plugin:-D libcamera=disabled} 				\
-@@ -546,8 +551,18 @@ ln -s ../client.conf.avail/20-upmix.conf \
+@@ -546,7 +554,7 @@ ln -s ../client.conf.avail/20-upmix.conf \
  		%{buildroot}%{_datadir}/pipewire/client.conf.d/20-upmix.conf
  
  # raop config
 -ln -s ../pipewire.conf.avail/50-raop.conf \
--		%{buildroot}%{_datadir}/pipewire/pipewire.conf.d/50-raop.conf
-+rm %{buildroot}%{_datadir}/pipewire/pipewire.conf.avail/50-raop.conf
-+
-+%if ! %{with dnssd}
-+# remove avahi part
-+rm %{buildroot}%{_mandir}/man7/libpipewire-module-raop-discover.7 \
-+   %{buildroot}%{_mandir}/man7/libpipewire-module-rtp-session.7 \
-+   %{buildroot}%{_mandir}/man7/libpipewire-module-snapcast-discover.7 \
-+   %{buildroot}%{_mandir}/man7/libpipewire-module-zeroconf-discover.7 \
-+   %{buildroot}%{_mandir}/man7/pipewire-pulse-module-raop-discover.7 \
-+   %{buildroot}%{_mandir}/man7/pipewire-pulse-module-zeroconf-discover.7 \
-+   %{nil}
-+%endif
++mv %{buildroot}%{_datadir}/pipewire/pipewire.conf.avail/50-raop.conf \
+ 		%{buildroot}%{_datadir}/pipewire/pipewire.conf.d/50-raop.conf
  
  %find_lang %{name}
- 
-@@ -590,7 +605,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+@@ -581,8 +589,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+ %{_userunitdir}/pipewire.*
+ %{_userunitdir}/filter-chain.*
+ %{_bindir}/pipewire
+-%{_bindir}/pipewire-avb
+-%{_bindir}/pipewire-aes67
+ %{_bindir}/pipewire-vulkan
+ %{_mandir}/man1/pipewire.1*
+ %dir %{_datadir}/pipewire/
+@@ -590,12 +596,9 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
  %{_datadir}/pipewire/pipewire.conf
  %{_datadir}/pipewire/pipewire.conf.avail/10-rates.conf
  %{_datadir}/pipewire/pipewire.conf.avail/20-upmix.conf
@@ -101,40 +89,69 @@ index a5103e9..5dcbda8 100644
  %{_datadir}/pipewire/minimal.conf
  %{_datadir}/pipewire/filter-chain.conf
  %{_datadir}/pipewire/filter-chain/*.conf
-@@ -626,24 +640,31 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+-%{_datadir}/pipewire/pipewire-avb.conf
+-%{_datadir}/pipewire/pipewire-aes67.conf
+ %{_datadir}/pipewire/pipewire-vulkan.conf
+ %{_mandir}/man5/pipewire.conf.5*
+ %{_mandir}/man5/pipewire-filter-chain.conf.5*
+@@ -608,7 +611,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+ %{_libdir}/libpipewire-%{apiversion}.so.*
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-access.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-adapter.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-avb.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-client-device.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-client-node.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-combine-stream.so
+@@ -618,32 +620,18 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-link-factory.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-loopback.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-metadata.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-netjack2-driver.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-netjack2-manager.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-parametric-equalizer.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-pipe-tunnel.so
+ %{_libdir}/pipewire-%{apiversion}/libpipewire-module-portal.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-profiler.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-protocol-native.so
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-protocol-simple.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-protocol-simple.so
 -%{_libdir}/pipewire-%{apiversion}/libpipewire-module-pulse-tunnel.so
-+%if %{with dnssd}
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-raop-discover.so
-+%endif
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-raop-sink.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-raop-discover.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-raop-sink.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtkit.so
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-sap.so
-+%if %{with dnssd}
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-session.so
-+%endif
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-sink.so
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-source.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-sap.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-session.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-sink.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-source.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-rt.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-session-manager.so
-+%if %{with dnssd}
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-snapcast-discover.so
-+%endif
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-snapcast-discover.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-spa-device-factory.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-spa-device.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-spa-node-factory.so
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-spa-node.so
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-vban-send.so
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-vban-recv.so
-+%if %{with dnssd}
- %{_libdir}/pipewire-%{apiversion}/libpipewire-module-zeroconf-discover.so
-+%endif
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-vban-send.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-vban-recv.so
+-%{_libdir}/pipewire-%{apiversion}/libpipewire-module-zeroconf-discover.so
  %dir %{_datadir}/alsa-card-profile/
  %dir %{_datadir}/alsa-card-profile/mixer/
  %{_datadir}/alsa-card-profile/mixer/paths/
-@@ -683,7 +704,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+@@ -656,7 +644,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+ %{_libdir}/spa-%{spaversion}/alsa/
+ %{_libdir}/spa-%{spaversion}/audioconvert/
+ %{_libdir}/spa-%{spaversion}/audiomixer/
+-%{_libdir}/spa-%{spaversion}/avb/
+ %{_libdir}/spa-%{spaversion}/bluez5/
+ %{_libdir}/spa-%{spaversion}/control/
+ %{_libdir}/spa-%{spaversion}/filter-graph/libspa-filter-graph.so
+@@ -674,7 +661,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+ %{_mandir}/man7/pipewire-props.7.gz
+ %{_mandir}/man7/libpipewire-module-access.7.gz
+ %{_mandir}/man7/libpipewire-module-adapter.7.gz
+-%{_mandir}/man7/libpipewire-module-avb.7.gz
+ %{_mandir}/man7/libpipewire-module-client-device.7.gz
+ %{_mandir}/man7/libpipewire-module-client-node.7.gz
+ %{_mandir}/man7/libpipewire-module-combine-stream.7.gz
+@@ -683,42 +669,23 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
  %{_mandir}/man7/libpipewire-module-example-sink.7.gz
  %{_mandir}/man7/libpipewire-module-example-source.7.gz
  %{_mandir}/man7/libpipewire-module-fallback-sink.7.gz
@@ -142,81 +159,75 @@ index a5103e9..5dcbda8 100644
  %{_mandir}/man7/libpipewire-module-filter-chain.7.gz
  %{_mandir}/man7/libpipewire-module-jack-tunnel.7.gz
  %{_mandir}/man7/libpipewire-module-jackdbus-detect.7.gz
-@@ -697,16 +717,16 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+ %{_mandir}/man7/libpipewire-module-link-factory.7.gz
+ %{_mandir}/man7/libpipewire-module-loopback.7.gz
+ %{_mandir}/man7/libpipewire-module-metadata.7.gz
+-%{_mandir}/man7/libpipewire-module-netjack2-driver.7.gz
+-%{_mandir}/man7/libpipewire-module-netjack2-manager.7.gz
+ %{_mandir}/man7/libpipewire-module-parametric-equalizer.7.gz
+ %{_mandir}/man7/libpipewire-module-pipe-tunnel.7.gz
  %{_mandir}/man7/libpipewire-module-portal.7.gz
  %{_mandir}/man7/libpipewire-module-profiler.7.gz
  %{_mandir}/man7/libpipewire-module-protocol-native.7.gz
 -%{_mandir}/man7/libpipewire-module-protocol-pulse.7.gz
- %{_mandir}/man7/libpipewire-module-protocol-simple.7.gz
+-%{_mandir}/man7/libpipewire-module-protocol-simple.7.gz
 -%{_mandir}/man7/libpipewire-module-pulse-tunnel.7.gz
-+%if %{with dnssd}
- %{_mandir}/man7/libpipewire-module-raop-discover.7.gz
-+%endif
- %{_mandir}/man7/libpipewire-module-raop-sink.7.gz
+-%{_mandir}/man7/libpipewire-module-raop-discover.7.gz
+-%{_mandir}/man7/libpipewire-module-raop-sink.7.gz
 -%{_mandir}/man7/libpipewire-module-roc-sink.7.gz
 -%{_mandir}/man7/libpipewire-module-roc-source.7.gz
  %{_mandir}/man7/libpipewire-module-rt.7.gz
- %{_mandir}/man7/libpipewire-module-rtp-sap.7.gz
-+%if %{with dnssd}
- %{_mandir}/man7/libpipewire-module-rtp-session.7.gz
-+%endif
- %{_mandir}/man7/libpipewire-module-rtp-sink.7.gz
- %{_mandir}/man7/libpipewire-module-rtp-source.7.gz
+-%{_mandir}/man7/libpipewire-module-rtp-sap.7.gz
+-%{_mandir}/man7/libpipewire-module-rtp-session.7.gz
+-%{_mandir}/man7/libpipewire-module-rtp-sink.7.gz
+-%{_mandir}/man7/libpipewire-module-rtp-source.7.gz
  %{_mandir}/man7/libpipewire-module-spa-device-factory.7.gz
-@@ -714,11 +734,14 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+ %{_mandir}/man7/libpipewire-module-spa-device.7.gz
  %{_mandir}/man7/libpipewire-module-spa-node-factory.7.gz
  %{_mandir}/man7/libpipewire-module-spa-node.7.gz
  %{_mandir}/man7/libpipewire-module-session-manager.7.gz
-+%if %{with dnssd}
- %{_mandir}/man7/libpipewire-module-snapcast-discover.7.gz
-+%endif
- %{_mandir}/man7/libpipewire-module-vban-recv.7.gz
- %{_mandir}/man7/libpipewire-module-vban-send.7.gz
+-%{_mandir}/man7/libpipewire-module-snapcast-discover.7.gz
+-%{_mandir}/man7/libpipewire-module-vban-recv.7.gz
+-%{_mandir}/man7/libpipewire-module-vban-send.7.gz
 -%{_mandir}/man7/libpipewire-module-x11-bell.7.gz
-+%if %{with dnssd}
- %{_mandir}/man7/libpipewire-module-zeroconf-discover.7.gz
-+%endif
+-%{_mandir}/man7/libpipewire-module-zeroconf-discover.7.gz
  %{_mandir}/man7/libpipewire-modules.7.gz
  
  
-@@ -844,6 +867,9 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+@@ -844,6 +811,7 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
  %{_datadir}/pipewire/pipewire-pulse.conf.avail/20-upmix.conf
  %{_datadir}/glib-2.0/schemas/org.freedesktop.pulseaudio.gschema.xml
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-protocol-pulse.so
-+%{_libdir}/pipewire-%{apiversion}/libpipewire-module-pulse-tunnel.so
 +%{_mandir}/man7/libpipewire-module-protocol-pulse.7.gz
-+%{_mandir}/man7/libpipewire-module-pulse-tunnel.7.gz
  %{_mandir}/man1/pipewire-pulse.1*
  %{_mandir}/man5/pipewire-pulse.conf.5.gz
  %{_mandir}/man7/pipewire-pulse-module-alsa-sink.7.gz
-@@ -862,12 +888,11 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+@@ -862,24 +830,12 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
  %{_mandir}/man7/pipewire-pulse-module-null-sink.7.gz
  %{_mandir}/man7/pipewire-pulse-module-pipe-sink.7.gz
  %{_mandir}/man7/pipewire-pulse-module-pipe-source.7.gz
-+%if %{with dnssd}
- %{_mandir}/man7/pipewire-pulse-module-raop-discover.7.gz
-+%endif
+-%{_mandir}/man7/pipewire-pulse-module-raop-discover.7.gz
  %{_mandir}/man7/pipewire-pulse-module-remap-sink.7.gz
  %{_mandir}/man7/pipewire-pulse-module-remap-source.7.gz
 -%{_mandir}/man7/pipewire-pulse-module-roc-sink-input.7.gz
 -%{_mandir}/man7/pipewire-pulse-module-roc-sink.7.gz
 -%{_mandir}/man7/pipewire-pulse-module-roc-source.7.gz
- %{_mandir}/man7/pipewire-pulse-module-rtp-recv.7.gz
- %{_mandir}/man7/pipewire-pulse-module-rtp-send.7.gz
- %{_mandir}/man7/pipewire-pulse-module-simple-protocol-tcp.7.gz
-@@ -877,9 +902,10 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
- %{_mandir}/man7/pipewire-pulse-module-tunnel-source.7.gz
+-%{_mandir}/man7/pipewire-pulse-module-rtp-recv.7.gz
+-%{_mandir}/man7/pipewire-pulse-module-rtp-send.7.gz
+-%{_mandir}/man7/pipewire-pulse-module-simple-protocol-tcp.7.gz
+ %{_mandir}/man7/pipewire-pulse-module-stream-restore.7.gz
+ %{_mandir}/man7/pipewire-pulse-module-switch-on-connect.7.gz
+-%{_mandir}/man7/pipewire-pulse-module-tunnel-sink.7.gz
+-%{_mandir}/man7/pipewire-pulse-module-tunnel-source.7.gz
  %{_mandir}/man7/pipewire-pulse-module-virtual-sink.7.gz
  %{_mandir}/man7/pipewire-pulse-module-virtual-source.7.gz
 -%{_mandir}/man7/pipewire-pulse-module-x11-bell.7.gz
-+%if %{with dnssd}
- %{_mandir}/man7/pipewire-pulse-module-zeroconf-discover.7.gz
- %{_mandir}/man7/pipewire-pulse-module-zeroconf-publish.7.gz
-+%endif
+-%{_mandir}/man7/pipewire-pulse-module-zeroconf-discover.7.gz
+-%{_mandir}/man7/pipewire-pulse-module-zeroconf-publish.7.gz
  %{_mandir}/man7/pipewire-pulse-modules.7.gz
  %endif
  
-@@ -892,16 +918,24 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+@@ -892,16 +848,74 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
  
  %files module-x11
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-x11-bell.so
@@ -227,6 +238,56 @@ index a5103e9..5dcbda8 100644
  %files module-ffado
  %{_libdir}/pipewire-%{apiversion}/libpipewire-module-ffado-driver.so
 +%{_mandir}/man7/libpipewire-module-ffado-driver.7.gz
++%endif
++
++%files module-network
++%{_bindir}/pipewire-avb
++%{_bindir}/pipewire-aes67
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-avb.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-netjack2-driver.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-netjack2-manager.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-protocol-simple.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-pulse-tunnel.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-raop-discover.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-raop-sink.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-sap.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-session.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-sink.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-rtp-source.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-snapcast-discover.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-vban-recv.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-vban-send.so
++%{_libdir}/pipewire-%{apiversion}/libpipewire-module-zeroconf-discover.so
++%dir %{_libdir}/pipewire-%{apiversion}/pulse
++%{_libdir}/pipewire-%{apiversion}/pulse/libpipewire-pulse-module-zeroconf-publish.so
++%{_libdir}/spa-%{spaversion}/avb/
++%{_datadir}/pipewire/pipewire-avb.conf
++%{_datadir}/pipewire/pipewire-aes67.conf
++%{_datadir}/pipewire/pipewire.conf.d/50-raop.conf
++%{_mandir}/man7/libpipewire-module-avb.7.gz
++%{_mandir}/man7/libpipewire-module-netjack2-driver.7.gz
++%{_mandir}/man7/libpipewire-module-netjack2-manager.7.gz
++%{_mandir}/man7/libpipewire-module-protocol-simple.7.gz
++%{_mandir}/man7/libpipewire-module-pulse-tunnel.7.gz
++%{_mandir}/man7/libpipewire-module-raop-discover.7.gz
++%{_mandir}/man7/libpipewire-module-raop-sink.7.gz
++%{_mandir}/man7/libpipewire-module-rtp-sap.7.gz
++%{_mandir}/man7/libpipewire-module-rtp-session.7.gz
++%{_mandir}/man7/libpipewire-module-rtp-sink.7.gz
++%{_mandir}/man7/libpipewire-module-rtp-source.7.gz
++%{_mandir}/man7/libpipewire-module-snapcast-discover.7.gz
++%{_mandir}/man7/libpipewire-module-vban-recv.7.gz
++%{_mandir}/man7/libpipewire-module-vban-send.7.gz
++%{_mandir}/man7/libpipewire-module-zeroconf-discover.7.gz
++%if %{with pulse}
++%{_mandir}/man7/pipewire-pulse-module-raop-discover.7.gz
++%{_mandir}/man7/pipewire-pulse-module-rtp-recv.7.gz
++%{_mandir}/man7/pipewire-pulse-module-rtp-send.7.gz
++%{_mandir}/man7/pipewire-pulse-module-simple-protocol-tcp.7.gz
++%{_mandir}/man7/pipewire-pulse-module-tunnel-sink.7.gz
++%{_mandir}/man7/pipewire-pulse-module-tunnel-source.7.gz
++%{_mandir}/man7/pipewire-pulse-module-zeroconf-discover.7.gz
++%{_mandir}/man7/pipewire-pulse-module-zeroconf-publish.7.gz
  %endif
  
  %if %{with roc}
@@ -241,7 +302,7 @@ index a5103e9..5dcbda8 100644
  %endif
  
  %if %{with libmysofa}
-@@ -929,9 +963,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
+@@ -929,9 +943,6 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
  %{_datadir}/pipewire/pipewire-pulse.conf.d/20-upmix.conf
  %endif
  
