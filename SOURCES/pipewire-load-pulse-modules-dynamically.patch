@@ -1,4 +1,4 @@
-From f4c678a24a1941c313f164504187ea4f67bed4f6 Mon Sep 17 00:00:00 2001
+From e62619a08a913683fa7f90b09b6c4d990a6aad2c Mon Sep 17 00:00:00 2001
 From: Fxzx micah <48860358+fxzxmicah@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 01:52:28 +0800
 Subject: [PATCH] pulse-server: Load optional protocol modules dynamically
@@ -16,14 +16,15 @@ the protocol instance is destroyed.
  doc/dox/config/pipewire-pulse-modules.7.md    |   2 +-
  doc/dox/pulse-modules.dox                     |   2 +-
  doc/dox/pulse-modules.inc                     |  19 +-
- src/modules/meson.build                       |  14 +-
+ doc/meson.build                               |   4 +-
+ src/modules/meson.build                       |  13 +-
  src/modules/module-protocol-pulse/internal.h  |   1 +
  .../module-protocol-pulse/module-api.h        |  44 +++++
  src/modules/module-protocol-pulse/module.c    | 163 ++++++++++++++++--
  src/modules/module-protocol-pulse/module.h    |   4 +
  .../modules/module-zeroconf-publish.c         |  72 ++++----
  .../module-protocol-pulse/pulse-server.c      |   2 +
- 10 files changed, 262 insertions(+), 61 deletions(-)
+ 11 files changed, 266 insertions(+), 60 deletions(-)
  create mode 100644 src/modules/module-protocol-pulse/module-api.h
 
 diff --git a/doc/dox/config/pipewire-pulse-modules.7.md b/doc/dox/config/pipewire-pulse-modules.7.md
@@ -90,28 +91,53 @@ index 7a1c605..788eab4 100644
  # Common module options
  
  Most modules that create streams/devices support the following properties:
+diff --git a/doc/meson.build b/doc/meson.build
+index f4aa4ba..a03d9b1 100644
+--- a/doc/meson.build
++++ b/doc/meson.build
+@@ -150,7 +150,7 @@ endforeach
+ foreach h : module_sources
+   inputs += meson.project_source_root() / 'src' / 'modules' / h
+ endforeach
+-foreach h : pipewire_module_protocol_pulse_sources
++foreach h : pipewire_module_protocol_pulse_sources + pipewire_module_protocol_pulse_extra_sources
+   inputs += meson.project_source_root() / 'src' / 'modules' / h
+ endforeach
+ input_dirs = [ meson.project_source_root() / 'spa' / 'include' / 'spa' ]
+@@ -219,7 +219,7 @@ endforeach
+ doxygen_env.set('LIBPIPEWIRE_MODULES', '<ul><li>' + '</li><li>'.join(module_manpage_list) + '</li></ul>')
+ 
+ pulse_module_manpage_list = []
+-foreach m : pipewire_module_protocol_pulse_sources
++foreach m : pipewire_module_protocol_pulse_sources + pipewire_module_protocol_pulse_extra_sources
+   name = fs.stem(fs.name(m))
+   if m.contains('/modules/') and name.startswith('module-')
+     pagepart = name.replace('-', '_')
 diff --git a/src/modules/meson.build b/src/modules/meson.build
-index 59f46ae..ea51daf 100644
+index 59f46ae..d6ff1fe 100644
 --- a/src/modules/meson.build
 +++ b/src/modules/meson.build
-@@ -369,12 +369,14 @@ if dbus_dep.found()
+@@ -368,13 +368,20 @@ if dbus_dep.found()
+   pipewire_module_protocol_pulse_deps += dbus_dep
  endif
  
++pipewire_module_protocol_pulse_extra_sources = []
  if avahi_dep.found()
 -  pipewire_module_protocol_pulse_sources += [
--    'module-protocol-pulse/modules/module-zeroconf-publish.c',
--    'module-zeroconf-discover/avahi-poll.c',
--  ]
++  sources = [
+     'module-protocol-pulse/modules/module-zeroconf-publish.c',
+     'module-zeroconf-discover/avahi-poll.c',
+   ]
 -  pipewire_module_protocol_pulse_deps += avahi_dep
 -  cdata.set('HAVE_AVAHI', true)
 +  shared_module('pipewire-pulse-module-zeroconf-publish',
-+    [ 'module-protocol-pulse/modules/module-zeroconf-publish.c',
-+      'module-zeroconf-discover/avahi-poll.c' ],
++    sources,
 +    include_directories : [configinc],
 +    install : true,
 +    install_dir : modules_install_dir / 'pulse',
 +    dependencies : [pipewire_dep, avahi_dep],
 +  )
++  pipewire_module_protocol_pulse_extra_sources += sources
  endif
  
  if gsettings_gio_dep.found()
@@ -644,10 +670,10 @@ index d4425a3..66c8018 100644
 +	return version == VERSION_MODULE_API ? &module_zeroconf_publish : NULL;
 +}
 diff --git a/src/modules/module-protocol-pulse/pulse-server.c b/src/modules/module-protocol-pulse/pulse-server.c
-index 5cd3e85..9f3a1e3 100644
+index 8321fe7..876223b 100644
 --- a/src/modules/module-protocol-pulse/pulse-server.c
 +++ b/src/modules/module-protocol-pulse/pulse-server.c
-@@ -5485,6 +5485,7 @@ static void impl_clear(struct impl *impl)
+@@ -5477,6 +5477,7 @@ static void impl_clear(struct impl *impl)
  static void impl_free(struct impl *impl)
  {
  	impl_clear(impl);
@@ -655,7 +681,7 @@ index 5cd3e85..9f3a1e3 100644
  	free(impl);
  }
  
-@@ -5605,6 +5606,7 @@ struct pw_protocol_pulse *pw_protocol_pulse_new(struct pw_context *context,
+@@ -5597,6 +5598,7 @@ struct pw_protocol_pulse *pw_protocol_pulse_new(struct pw_context *context,
  	spa_list_init(&impl->servers);
  	pw_map_init(&impl->samples, 16, 16);
  	pw_map_init(&impl->modules, 16, 16);
