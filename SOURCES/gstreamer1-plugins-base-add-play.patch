@@ -2042,10 +2042,10 @@ index 0000000..9c20a5f
 +#endif /* __GST_PLAY_SIGNAL_ADAPTER_H__ */
 diff --git a/gst-libs/gst/play/gstplay-types.h b/gst-libs/gst/play/gstplay-types.h
 new file mode 100644
-index 0000000..f30c784
+index 0000000..da6c19f
 --- /dev/null
 +++ b/gst-libs/gst/play/gstplay-types.h
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,47 @@
 +/* GStreamer
 + *
 + * Copyright (C) 2015 Sebastian Dröge <sebastian@centricular.com>
@@ -2091,6 +2091,8 @@ index 0000000..f30c784
 +G_END_DECLS
 +
 +#endif /* __GST_PLAY_TYPES_H__ */
++
++
 diff --git a/gst-libs/gst/play/gstplay-video-overlay-video-renderer.c b/gst-libs/gst/play/gstplay-video-overlay-video-renderer.c
 new file mode 100644
 index 0000000..f1005bd
@@ -2958,10 +2960,10 @@ index 0000000..63eba74
 +#endif /* __GST_PLAY_VISUALIZATION_H__ */
 diff --git a/gst-libs/gst/play/gstplay.c b/gst-libs/gst/play/gstplay.c
 new file mode 100644
-index 0000000..2176b80
+index 0000000..85b9aa7
 --- /dev/null
 +++ b/gst-libs/gst/play/gstplay.c
-@@ -0,0 +1,5568 @@
+@@ -0,0 +1,5599 @@
 +/* GStreamer
 + *
 + * Copyright (C) 2014-2015 Sebastian Dröge <sebastian@centricular.com>
@@ -3127,10 +3129,13 @@ index 0000000..2176b80
 +  GCond cond;
 +  GMainContext *context;
 +  GMainLoop *loop;
++  gboolean dispose_deferred;    /* Only accessed from the GstPlay thread */
 +
 +  GstBus *api_bus;
 +
 +  GstElement *playbin;
++  GstPad *video_sink_pad;
++  gulong video_sink_caps_handler;
 +  GstBus *bus;
 +  GstState target_state, current_state;
 +  gboolean is_live, is_eos;
@@ -3434,7 +3439,19 @@ index 0000000..2176b80
 +
 +  GST_TRACE_OBJECT (self, "Stopping main thread");
 +
-+  gst_bus_set_flushing (self->api_bus, TRUE);
++  if (self->api_bus)
++    gst_bus_set_flushing (self->api_bus, TRUE);
++
++  /* The last reference was dropped from the GstPlay thread itself, which is
++   * still running one of our callbacks. Keep the object alive until
++   * gst_play_main() is done with it and drops this reference. */
++  if (self->thread == g_thread_self () && !self->dispose_deferred) {
++    GST_DEBUG_OBJECT (self, "Disposed from the GstPlay thread, deferring");
++    self->dispose_deferred = TRUE;
++    g_main_loop_quit (self->loop);
++    gst_object_ref (self);
++    return;
++  }
 +
 +  if (self->loop) {
 +    g_main_loop_quit (self->loop);
@@ -4349,6 +4366,22 @@ index 0000000..2176b80
 +  check_video_dimensions_changed (self);
 +}
 +
++/* Only called on the GstPlay main thread. */
++static void
++watch_video_sink_pad (GstPlay * self, GstPad * pad)
++{
++  if (self->video_sink_pad == pad)
++    return;
++
++  if (self->video_sink_pad)
++    g_clear_signal_handler (&self->video_sink_caps_handler,
++        self->video_sink_pad);
++  gst_object_replace ((GstObject **) & self->video_sink_pad, GST_OBJECT (pad));
++  if (pad)
++    self->video_sink_caps_handler = g_signal_connect (pad, "notify::caps",
++        (GCallback) notify_caps_cb, self);
++}
++
 +static void
 +on_duration_changed (GstPlay * self, GstClockTime duration)
 +{
@@ -4411,7 +4444,7 @@ index 0000000..2176b80
 +    if (old_state == GST_STATE_READY && new_state == GST_STATE_PAUSED
 +        && pending_state == GST_STATE_VOID_PENDING) {
 +      GstElement *video_sink;
-+      GstPad *video_sink_pad;
++      GstPad *video_sink_pad = NULL;
 +      gint64 duration = -1;
 +
 +      GST_DEBUG_OBJECT (self, "Initial PAUSED - pre-rolled");
@@ -4427,15 +4460,11 @@ index 0000000..2176b80
 +
 +      if (video_sink) {
 +        video_sink_pad = gst_element_get_static_pad (video_sink, "sink");
-+
-+        if (video_sink_pad) {
-+          g_signal_connect (video_sink_pad, "notify::caps",
-+              (GCallback) notify_caps_cb, self);
-+          gst_object_unref (video_sink_pad);
-+        }
 +        gst_object_unref (video_sink);
 +      }
 +
++      watch_video_sink_pad (self, video_sink_pad);
++      gst_clear_object (&video_sink_pad);
 +      check_video_dimensions_changed (self);
 +      if (gst_element_query_duration (self->playbin, GST_FORMAT_TIME,
 +              &duration)) {
@@ -5670,6 +5699,7 @@ index 0000000..2176b80
 +
 +  self->target_state = GST_STATE_NULL;
 +  self->current_state = GST_STATE_NULL;
++  watch_video_sink_pad (self, NULL);
 +  if (self->playbin) {
 +    gst_element_set_state (self->playbin, GST_STATE_NULL);
 +    gst_object_unref (self->playbin);
@@ -5677,6 +5707,9 @@ index 0000000..2176b80
 +  }
 +
 +  GST_TRACE_OBJECT (self, "Stopped main thread");
++
++  if (self->dispose_deferred)
++    gst_object_unref (self);
 +
 +  return NULL;
 +}
@@ -9278,10 +9311,10 @@ index 049cac8..cf2fc76 100644
  #include <gst/riff/riff-media.h>
 diff --git a/tests/check/libs/play.c b/tests/check/libs/play.c
 new file mode 100644
-index 0000000..e8ffa3c
+index 0000000..e66e18e
 --- /dev/null
 +++ b/tests/check/libs/play.c
-@@ -0,0 +1,1862 @@
+@@ -0,0 +1,1962 @@
 +/* GStreamer
 + *
 + * Copyright (C) 2014-2015 Sebastian Dröge <sebastian@centricular.com>
@@ -10856,6 +10889,105 @@ index 0000000..e8ffa3c
 +
 +END_TEST;
 +
++typedef struct
++{
++  GMutex lock;
++  GCond cond;
++  gboolean in_handler;
++  gboolean unreffed;
++  gboolean pipeline_disposed;
++  gboolean play_disposed;
++} UnrefInHandlerData;
++
++static void
++unref_in_handler_media_info_cb (GstPlaySignalAdapter * adapter,
++    GstPlayMediaInfo * info, UnrefInHandlerData * data)
++{
++  g_mutex_lock (&data->lock);
++  if (!data->in_handler) {
++    data->in_handler = TRUE;
++    g_cond_signal (&data->cond);
++    while (!data->unreffed)
++      g_cond_wait (&data->cond, &data->lock);
++  }
++  g_mutex_unlock (&data->lock);
++}
++
++static void
++unref_in_handler_pipeline_weak_notify (UnrefInHandlerData * data,
++    GObject * object)
++{
++  g_mutex_lock (&data->lock);
++  data->pipeline_disposed = TRUE;
++  g_mutex_unlock (&data->lock);
++}
++
++static void
++unref_in_handler_play_weak_notify (UnrefInHandlerData * data, GObject * object)
++{
++  g_mutex_lock (&data->lock);
++  data->play_disposed = TRUE;
++  g_cond_signal (&data->cond);
++  g_mutex_unlock (&data->lock);
++}
++
++START_TEST (test_play_unref_during_sync_emit)
++{
++  GstPlay *player;
++  GstPlaySignalAdapter *adapter;
++  GstElement *playbin;
++  TestPlayerState state;
++  UnrefInHandlerData data = { 0, };
++  gchar *uri;
++
++  g_mutex_init (&data.lock);
++  g_cond_init (&data.cond);
++
++  memset (&state, 0, sizeof (state));
++  player = test_play_new (&state);
++
++  playbin = gst_play_get_pipeline (player);
++  g_object_weak_ref (G_OBJECT (playbin),
++      (GWeakNotify) unref_in_handler_pipeline_weak_notify, &data);
++  gst_object_unref (playbin);
++  g_object_weak_ref (G_OBJECT (player),
++      (GWeakNotify) unref_in_handler_play_weak_notify, &data);
++
++  adapter = gst_play_signal_adapter_new_sync_emit (player);
++  g_signal_connect (adapter, "media-info-updated",
++      G_CALLBACK (unref_in_handler_media_info_cb), &data);
++
++  uri = gst_filename_to_uri (TEST_PATH "/audio-short.ogg", NULL);
++  fail_unless (uri != NULL);
++  gst_play_set_uri (player, uri);
++  g_free (uri);
++
++  gst_play_pause (player);
++
++  g_mutex_lock (&data.lock);
++  while (!data.in_handler)
++    g_cond_wait (&data.cond, &data.lock);
++  g_mutex_unlock (&data.lock);
++
++  /* The message being emitted on the GstPlay thread now holds the last
++   * reference */
++  g_object_unref (player);
++
++  g_mutex_lock (&data.lock);
++  data.unreffed = TRUE;
++  g_cond_signal (&data.cond);
++  while (!data.play_disposed)
++    g_cond_wait (&data.cond, &data.lock);
++  fail_unless (data.pipeline_disposed);
++  g_mutex_unlock (&data.lock);
++
++  g_object_unref (adapter);
++  g_cond_clear (&data.cond);
++  g_mutex_clear (&data.lock);
++}
++
++END_TEST;
++
 +static void
 +do_get (SoupServerMessage * msg, const char *path)
 +{
@@ -11136,6 +11268,7 @@ index 0000000..e8ffa3c
 +  tcase_add_test (tc_general, test_play_backward_rate);
 +  tcase_add_test (tc_general, test_play_audio_video_seek_done);
 +  tcase_add_test (tc_general, test_restart);
++  tcase_add_test (tc_general, test_play_unref_during_sync_emit);
 +  tcase_add_test (tc_general, test_user_agent);
 +
 +  suite_add_tcase (s, tc_general);
@@ -11187,7 +11320,7 @@ index 0000000..7094d2d
 +    install: false)
 +endforeach
 diff --git a/tests/check/meson.build b/tests/check/meson.build
-index c5b3a24..cd6a6f9 100644
+index e8fca35..e9bff1a 100644
 --- a/tests/check/meson.build
 +++ b/tests/check/meson.build
 @@ -1,4 +1,7 @@
@@ -11206,7 +11339,7 @@ index c5b3a24..cd6a6f9 100644
    [ 'libs/profile.c' ],
    [ 'libs/rtp.c' ],
    [ 'libs/rtpbasedepayload.c' ],
-@@ -127,6 +131,7 @@ test_defines = [
+@@ -128,6 +132,7 @@ test_defines = [
    '-DGST_CHECK_TEST_ENVIRONMENT_BEACON="GST_PLUGIN_LOADING_WHITELIST"',
    '-DGST_TEST_FILES_PATH="' + fsmod.as_posix(meson.current_source_dir()) + '/../files"',
    '-DGST_TEST_FILE="' + fsmod.as_posix(meson.current_source_dir()) + '/../files/partialframe.mjpeg"', # for libs/discoverer
@@ -11214,7 +11347,7 @@ index c5b3a24..cd6a6f9 100644
    '-DGST_USE_UNSTABLE_API',
  ]
  
-@@ -136,6 +141,7 @@ endif
+@@ -137,6 +142,7 @@ endif
  
  test_deps = [gst_dep, gst_base_dep, gst_net_dep, gst_check_dep, audio_dep,
    video_dep, pbutils_dep, rtp_dep, rtsp_dep, tag_dep, allocators_dep, app_dep,
@@ -11222,15 +11355,15 @@ index c5b3a24..cd6a6f9 100644
    fft_dep, riff_dep, sdp_dep, gio_dep, valgrind_dep]
  
  foreach t : base_tests
-@@ -166,8 +172,14 @@ foreach t : base_tests
+@@ -167,8 +173,14 @@ foreach t : base_tests
      env.set('GST_STATE_IGNORE_ELEMENTS', 'cdio cdparanoiasrc libvisual_ alsasrc alsasink')
      env.set('CK_DEFAULT_TIMEOUT', '30')
      env.set('GST_TAG_LICENSE_TRANSLATIONS_DICT', join_paths(gst_tag_dir, 'license-translations.dict'))
 -    env.set('GST_PLUGIN_LOADING_WHITELIST', 'gstreamer',
 +    if fname == 'libs/play.c'
-+      env.set('GST_PLUGIN_LOADING_WHITELIST', 'gstreamer', 'gst-plugins-base',
-+        'gst-plugins-good', 'gst-plugins-ugly', 'gst-libav', 'libnice',
-+        'gst-plugins-bad@' + meson.project_build_root())
++      env.set('GST_PLUGIN_LOADING_WHITELIST', 'gstreamer',
++        'gst-plugins-base@' + meson.project_build_root(), 'gst-plugins-good',
++        'gst-plugins-ugly', 'gst-libav', 'libnice', 'gst-plugins-bad')
 +    else
 +      env.set('GST_PLUGIN_LOADING_WHITELIST', 'gstreamer',
          'gst-plugins-base@' + meson.project_build_root())
@@ -11238,7 +11371,7 @@ index c5b3a24..cd6a6f9 100644
      env.set('GST_REGISTRY', join_paths(meson.current_build_dir(), '@0@.registry'.format(test_name)))
      env.set('GST_PLUGIN_SCANNER_1_0', gst_plugin_scanner_path)
      test(test_name, exe, env: env, timeout: 3 * 60)
-@@ -232,3 +244,7 @@ if have_orcc and orc_test_dep.found()
+@@ -233,3 +245,7 @@ if have_orcc and orc_test_dep.found()
      test(tname, test_exe)
    endforeach
  endif

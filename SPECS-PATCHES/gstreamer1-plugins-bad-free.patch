@@ -1,7 +1,7 @@
-diff --git OLD/gstreamer1-plugins-bad-free.spec NEW/gstreamer1-plugins-bad-free.spec
-index 9019186..6ec8560 100644
---- OLD/gstreamer1-plugins-bad-free.spec
-+++ NEW/gstreamer1-plugins-bad-free.spec
+diff --git UP/gstreamer1-plugins-bad-free.spec DO/gstreamer1-plugins-bad-free.spec
+index 8af5636..e4f68f8 100644
+--- UP/gstreamer1-plugins-bad-free.spec
++++ DO/gstreamer1-plugins-bad-free.spec
 @@ -57,6 +57,7 @@ Source:         https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugin
  
  # https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/5622

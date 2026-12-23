@@ -1,7 +1,7 @@
-diff --git OLD/gstreamer1-plugins-base.spec NEW/gstreamer1-plugins-base.spec
-index 76e2d98..29a79ae 100644
---- OLD/gstreamer1-plugins-base.spec
-+++ NEW/gstreamer1-plugins-base.spec
+diff --git UP/gstreamer1-plugins-base.spec DO/gstreamer1-plugins-base.spec
+index a02b6be..44cf557 100644
+--- UP/gstreamer1-plugins-base.spec
++++ DO/gstreamer1-plugins-base.spec
 @@ -1,5 +1,6 @@
 -%bcond cdparanoia %{undefined rhel}
 -%bcond libvisual %{undefined rhel}
